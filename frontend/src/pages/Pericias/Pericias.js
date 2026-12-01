@@ -922,7 +922,7 @@ export function ModalPericia({ tipos, pericia, processoInicial, dataInicial, hor
             </label>
           </div>
 
-          {localManualAtivo && (
+          {localManualAtivo && !usandoEnderecoPerito && (
             <>
               <div className="form-group">
                 <label className="form-label">Nome/Referência do local</label>
