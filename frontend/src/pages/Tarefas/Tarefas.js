@@ -162,9 +162,10 @@ export default function Tarefas() {
   }
 
   // Edição manual dos campos "Vencimento de / Até": vira um intervalo EXATO — desliga o período rápido
-  // (nenhum botão fica aceso) e para de incluir as tarefas sem data.
+  // (nenhum botão fica aceso) e para de incluir as tarefas sem data. Mudar "de" empurra o "até" junto
+  // (mesmo padrão da tela Audiências) — o usuário pode depois mudar o "até" à vontade.
   function setDataManual(k, v) {
-    setFiltros(f => ({ ...f, [k]: v, incluir_sem_data: '', pagina: 1 }));
+    setFiltros(f => ({ ...f, [k]: v, ...(k === 'data_de' ? { data_ate: v } : {}), incluir_sem_data: '', pagina: 1 }));
   }
 
   // Qual botão de período está aceso (derivado do estado — sem estado redundante).

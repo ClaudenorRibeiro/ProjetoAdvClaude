@@ -138,6 +138,10 @@ export default function Prazos() {
   function setFiltro(k, v) {
     setFiltros(f => ({ ...f, [k]: v, ...(k !== 'pagina' ? { pagina: 1 } : {}) }));
   }
+  // "Vencimento de" sempre empurra o "Até" junto (mesmo padrão da tela Audiências) — o usuário pode depois mudar o "Até" à vontade.
+  function setDataDeFiltro(v) {
+    setFiltros(f => ({ ...f, data_de: v, data_ate: v, pagina: 1 }));
+  }
 
   function confirmarExcluir(id) {
     setConfirmar({
@@ -177,7 +181,7 @@ export default function Prazos() {
           <CampoPesquisa valor={filtros.busca} onChange={aplicarBusca} placeholder="Partes, processo, pasta, prazo, tipo..." />
           <div className="form-group" style={{margin:0}}>
             <label className="form-label">Vencimento de</label>
-            <input aria-label="Vencimento de" type="date" className="form-control" value={filtros.data_de} onChange={e=>setFiltro('data_de',e.target.value)} />
+            <input aria-label="Vencimento de" type="date" className="form-control" value={filtros.data_de} onChange={e=>setDataDeFiltro(e.target.value)} />
           </div>
           <div className="form-group" style={{margin:0}}>
             <label className="form-label">Até</label>
