@@ -1203,7 +1203,7 @@ export default function PastaDetalhe() {
               <div className="form-group" style={{ margin: 0 }}>
                 <label className="form-label">Vencimento de</label>
                 <input aria-label="Vencimento de" type="date" className="form-control" value={filtrosPrazo.data_de}
-                  onChange={e => setFiltrosPrazo(f => ({ ...f, data_de: e.target.value }))} />
+                  onChange={e => setFiltrosPrazo(f => ({ ...f, data_de: e.target.value, data_ate: e.target.value }))} />
               </div>
               <div className="form-group" style={{ margin: 0 }}>
                 <label className="form-label">Até</label>
@@ -1506,7 +1506,7 @@ export default function PastaDetalhe() {
               <div className="form-group" style={{ margin: 0 }}>
                 <label className="form-label">Vencimento de</label>
                 <input aria-label="Vencimento de" type="date" className="form-control" value={filtrosTarefa.data_de}
-                  onChange={e => setFiltrosTarefa(f => ({ ...f, data_de: e.target.value }))} />
+                  onChange={e => setFiltrosTarefa(f => ({ ...f, data_de: e.target.value, data_ate: e.target.value }))} />
               </div>
               <div className="form-group" style={{ margin: 0 }}>
                 <label className="form-label">Até</label>
