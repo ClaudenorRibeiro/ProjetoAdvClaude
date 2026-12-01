@@ -76,6 +76,7 @@ export default function Prazos() {
   const [carregando, setCarregando]         = useState(false);
   const [modalAberto, setModalAberto]       = useState(false);
   const [prazoEditando, setPrazoEditando]   = useState(null);
+  const [prazoEmLeitura, setPrazoEmLeitura] = useState(false); // true = abrir "Detalhes do Prazo" (somente leitura)
   const [prazoCancelando, setPrazoCancelando]   = useState(null);
   const [prazoHistorico, setPrazoHistorico]     = useState(null); // prazo selecionado para ver histórico
   const [prazoVerPub, setPrazoVerPub]           = useState(null); // publicacao_id p/ ler a publicação de origem
@@ -220,8 +221,10 @@ export default function Prazos() {
                   const outroFazendo  = p.fazendo_por && !euFazendo;
                   const ativo         = !['concluido','cancelado'].includes(p.status);
                   return (
-                  <tr key={p.id} className={['concluido','cancelado'].includes(p.status) ? '' : corPrazo(p.dias_restantes)}>
-                    <td style={{ whiteSpace: 'nowrap' }}>
+                  <tr key={p.id} className={['concluido','cancelado'].includes(p.status) ? '' : corPrazo(p.dias_restantes)}
+                    style={{ cursor: 'pointer' }} title="Ver detalhes do prazo"
+                    onClick={() => { setPrazoEmLeitura(true); setPrazoEditando(p); }}>
+                    <td style={{ whiteSpace: 'nowrap' }} onClick={e => e.stopPropagation()}>
                       <NumeroProcessoCopiavel numero={p.processo_numero}
                         href={p.pasta_id ? `/processos/pasta/${p.pasta_id}` : undefined}
                         onAbrir={p.pasta_id ? () => navigate(`/processos/pasta/${p.pasta_id}`) : undefined} />
@@ -265,7 +268,7 @@ export default function Prazos() {
                     <td style={{ textAlign: 'center' }}>
                       <EtiquetaCelula slot={p.etiqueta_pessoal} definicoes={etqDefs} />
                     </td>
-                    <td>
+                    <td onClick={e => e.stopPropagation()}>
                       {/* Todas as ações no menu "⋮". Fazer/Liberar/Concluir seguem as MESMAS regras
                           de antes: ninguém fazendo → Fazer; eu fazendo (ou outro fazendo e eu admin)
                           → Liberar; Concluir em qualquer um desses três casos. */}
@@ -289,7 +292,7 @@ export default function Prazos() {
                           onClick: () => setPrazoCancelando(p) },
                         { label: 'Editar', icone: '✏️',
                           oculto: !(ativo && temPermissao('prazos','alterar') && (!outroFazendo || ehAdmin)),
-                          onClick: () => setPrazoEditando(p) },
+                          onClick: () => { setPrazoEmLeitura(false); setPrazoEditando(p); } },
                         { label: 'Histórico', icone: '📋',
                           oculto: !temPermissao('prazos','historico'),
                           onClick: () => setPrazoHistorico(p) },
@@ -340,7 +343,11 @@ export default function Prazos() {
 
       {confirmar && <ModalConfirmar {...confirmar} onCancelar={() => setConfirmar(null)} />}
       {modalAberto     && <ModalNovoPrazo tipos={tipos} onFechar={(reload) => { setModalAberto(false);    if(reload) carregar(); }} />}
-      {prazoEditando   && <ModalEditarPrazo prazo={prazoEditando} tipos={tipos} onFechar={(reload) => { setPrazoEditando(null);  if(reload) carregar(); }} />}
+      {prazoEditando   && <ModalEditarPrazo prazo={prazoEditando} tipos={tipos} somenteLeitura={prazoEmLeitura}
+        podeEditar={prazoEditando.status !== 'concluido' && prazoEditando.status !== 'cancelado'
+          && temPermissao('prazos','alterar')
+          && !(prazoEditando.fazendo_por && prazoEditando.fazendo_por !== usuario?.id && !ehAdmin)}
+        onFechar={(reload) => { setPrazoEditando(null); setPrazoEmLeitura(false); if(reload) carregar(); }} />}
       {prazoCancelando && <ModalCancelarPrazo prazo={prazoCancelando} onFechar={(reload) => { setPrazoCancelando(null); if(reload) carregar(); }} />}
       {prazoHistorico  && <ModalHistoricoPrazo prazo={prazoHistorico} onFechar={() => setPrazoHistorico(null)} />}
       {prazoVerPub     && <ModalLerPublicacao publicacaoId={prazoVerPub} onFechar={() => setPrazoVerPub(null)} />}
