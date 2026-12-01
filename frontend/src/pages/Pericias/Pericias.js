@@ -166,6 +166,8 @@ export default function Pericias() {
   }
 
   function setFiltro(k, v) { setFiltros(f => ({...f, [k]: v, pagina: 1})); }
+  // "Data de" sempre empurra o "Até" junto (mesmo padrão da tela Audiências) — o usuário pode depois mudar o "Até" à vontade.
+  function setDataDeFiltro(v) { setFiltros(f => ({...f, data_de: v, data_ate: v, pagina: 1})); }
   const aplicarBusca = useCallback((termo) => setFiltros(f => ({ ...f, busca: termo, pagina: 1 })), []);
 
   return (
@@ -187,7 +189,7 @@ export default function Pericias() {
           <div className="form-group" style={{margin:0}}>
             <label className="form-label">Data de</label>
             <input aria-label="Data de" type="date" className="form-control" value={filtros.data_de}
-              onChange={e => setFiltro('data_de', e.target.value)} />
+              onChange={e => setDataDeFiltro(e.target.value)} />
           </div>
           <div className="form-group" style={{margin:0}}>
             <label className="form-label">Até</label>
