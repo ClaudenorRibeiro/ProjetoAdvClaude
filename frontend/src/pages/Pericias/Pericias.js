@@ -8,7 +8,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { periciasAPI, processosAPI, pessoasAPI, audienciasAPI, authAPI, calendarioAPI } from '../../services/api';
-import { formatarData, formatarDataHora, hojeLocal, toTitleCase, mascaraCNJ, mascaraTelefone } from '../../utils/formatters';
+import { formatarData, formatarDataHora, hojeLocal, toTitleCase, mascaraCNJ, mascaraTelefone, truncarTituloProcesso } from '../../utils/formatters';
 import { toast } from 'react-toastify';
 import ModalConfirmar from '../../components/ui/ModalConfirmar';
 import ModalGerarLote from '../../components/GerarLote';
@@ -260,11 +260,11 @@ export default function Pericias() {
                             onAbrir={() => navigate(`/processos/pasta/${p.pasta_id}`)} />
                           : (p.processo_numero || '—')}
                       </td>
-                      <td style={{maxWidth:'220px',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>
+                      <td style={{maxWidth:'220px',whiteSpace:'nowrap'}} title={p.pasta_titulo || ''}>
                         {/* Formato padrão do sistema: "0010 — Título" */}
                         {p.pasta_numero
-                          ? `${String(p.pasta_numero).padStart(4,'0')} — ${p.pasta_titulo || ''}`
-                          : (p.pasta_titulo || '—')}
+                          ? `${String(p.pasta_numero).padStart(4,'0')} — ${p.pasta_titulo ? truncarTituloProcesso(p.pasta_titulo) : ''}`
+                          : (p.pasta_titulo ? truncarTituloProcesso(p.pasta_titulo) : '—')}
                       </td>
                       <td>{p.tipo_nome || '—'}</td>
                       <td>

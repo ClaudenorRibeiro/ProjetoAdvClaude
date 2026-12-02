@@ -326,6 +326,21 @@ export function formatarContaBancaria(conta, { titular = false, vazio = '' } = {
   return `${agencia ? `Ag. ${agencia} · ` : ''}${principal || vazio}`;
 }
 
+// Título de processo no formato "Autor X Réu" (separador literal " X "): em vez de cortar
+// o texto inteiro no fim (que esconde o Réu por completo), corta CADA LADO do "X"
+// separadamente, mantendo os dois nomes visíveis. Sem o separador, corta o texto todo normal.
+// Ex.: truncarTituloProcesso("Vanderson Moreira Araujo X Banco Itau Unibanco S.A.", 18)
+//      → "Vanderson Moreira… X Banco Itau Unib…"
+export function truncarTituloProcesso(titulo, max = 18) {
+  const texto = String(titulo || '');
+  const partes = texto.split(' X ');
+  if (partes.length !== 2) {
+    return texto.length > max * 2 ? `${texto.slice(0, max * 2)}…` : texto;
+  }
+  const cortar = (s) => (s.length > max ? `${s.slice(0, max)}…` : s);
+  return `${cortar(partes[0])} X ${cortar(partes[1])}`;
+}
+
 // "há 5 min", "há 3 h", "há 2 dias" — tempo decorrido desde `desde` (data ISO ou Date); vazio se a data não existe/é inválida.
 export function haQuantoTempo(desde, agora = Date.now()) {
   if (!desde) return '';

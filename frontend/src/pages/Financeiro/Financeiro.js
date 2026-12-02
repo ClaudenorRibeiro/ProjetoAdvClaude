@@ -6,7 +6,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { financeiroAPI, processosAPI, pessoasAPI } from '../../services/api';
-import { formatarData, formatarDataHora, formatarMoeda, formatarNumeroPasta, toTitleCase, mascaraMoeda, numeroParaMascaraMoeda, parseMoeda, hojeLocal, mascaraDocumento, formatarContaBancaria } from '../../utils/formatters';
+import { formatarData, formatarDataHora, formatarMoeda, formatarNumeroPasta, toTitleCase, mascaraMoeda, numeroParaMascaraMoeda, parseMoeda, hojeLocal, mascaraDocumento, formatarContaBancaria, truncarTituloProcesso } from '../../utils/formatters';
 import { toast } from 'react-toastify';
 import { useAuth } from '../../context/AuthContext';
 import ModalConfirmar from '../../components/ui/ModalConfirmar';
@@ -456,8 +456,8 @@ export function RepassesView({ podeAlterar, onMudou, processoId, subInicial = 'p
     <>
       {!embutido && <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{p.numProc || '—'}</td>}
       {!embutido && (
-        <td style={{ fontSize: 12, color: '#555', maxWidth: 220, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={p.NomeTituloProc || ''}>
-          {formatarNumeroPasta(p.numPasta)} — {p.NomeTituloProc || '—'}
+        <td style={{ fontSize: 12, color: '#555', maxWidth: 220, whiteSpace: 'nowrap' }} title={p.NomeTituloProc || ''}>
+          {formatarNumeroPasta(p.numPasta)} — {p.NomeTituloProc ? truncarTituloProcesso(p.NomeTituloProc) : '—'}
         </td>
       )}
       <td style={{ whiteSpace: 'nowrap' }}>{rotuloCurtoTipoAcordo(p.acordo_tipo)} {p.numero_acordo} · parc {p.numero}/{p.total_parcelas}</td>
@@ -1013,7 +1013,7 @@ function ConsultaFinanceiro() {
                   <tr key={r.id}>
                     <td>{formatarNumeroPasta(r.numPasta)}</td>
                     <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{r.numProc || '—'}</td>
-                    <td style={{ fontSize: 12, color: '#555', maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.NomeTituloProc || ''}>{r.NomeTituloProc || '—'}</td>
+                    <td style={{ fontSize: 12, color: '#555', maxWidth: 240, whiteSpace: 'nowrap' }} title={r.NomeTituloProc || ''}>{r.NomeTituloProc ? truncarTituloProcesso(r.NomeTituloProc) : '—'}</td>
                     <td style={{ whiteSpace: 'nowrap', fontSize: 12 }}>{r.linha_tipo === 'multa' ? 'Multa — ' : ''}{rotuloCurtoTipoAcordo(r.acordo_tipo)} {r.numero_acordo}</td>
                     <td style={{ whiteSpace: 'nowrap' }}>{r.numero}/{r.total_parcelas}</td>
                     <td style={{ whiteSpace: 'nowrap' }}>{formatarData(r.vencimento)}</td>

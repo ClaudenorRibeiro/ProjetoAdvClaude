@@ -5,7 +5,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { audienciasAPI, processosAPI, pessoasAPI, authAPI, calendarioAPI, configuracaoAPI, periciasAPI } from '../../services/api';
-import { formatarData, formatarDataHora, hojeLocal, audienciaJaPassou, toTitleCase, validarCPF, mascaraCPF, formatarCPF } from '../../utils/formatters';
+import { formatarData, formatarDataHora, hojeLocal, audienciaJaPassou, toTitleCase, validarCPF, mascaraCPF, formatarCPF, truncarTituloProcesso } from '../../utils/formatters';
 import { limparLinkDigitado, completarLink } from '../../utils/linkWeb';
 import SelectPesquisavel from '../../components/ui/SelectPesquisavel';
 import { useAuth } from '../../context/AuthContext';
@@ -350,13 +350,13 @@ export default function Audiencias() {
                       }
                     </td>
                     <td style={{ fontSize: '14px' }}>{a.pasta_numero_fmt || '—'}</td>
-                    <td style={{ maxWidth: '220px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <td style={{ maxWidth: '220px', whiteSpace: 'nowrap' }}>
                       {a.pasta_titulo
                         ? <span
                           style={{ color: '#2563eb', cursor: 'pointer', textDecoration: 'underline', fontSize: '14px' }}
-                          title="Ver detalhes da audiência"
+                          title={a.pasta_titulo}
                           onClick={() => { setModalEditar(a); setModalEditarLeitura(true); }}>
-                          {a.pasta_titulo}
+                          {truncarTituloProcesso(a.pasta_titulo)}
                         </span>
                         : '—'}
                     </td>
