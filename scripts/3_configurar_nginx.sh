@@ -63,7 +63,9 @@ server {
         proxy_set_header   X-Forwarded-For \$proxy_add_x_forwarded_for;
         proxy_set_header   X-Forwarded-Proto \$scheme;
         proxy_cache_bypass \$http_upgrade;
-        proxy_read_timeout 30s;
+        # 300s (5 min): geração de documentos em lote (ex.: PDF de várias audiências/perícias de
+        # uma vez) converte um arquivo por vez e pode passar de 30s facilmente com muitos itens.
+        proxy_read_timeout 300s;
     }
 
     # Segurança: esconde versão do Nginx
