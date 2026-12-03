@@ -520,7 +520,7 @@ async function enderecoDoPerito(completo = true) {
   await noBanco(`UPDATE pessoas_fisicas SET cep = '13015-001', logradouro = 'Rua do Consultório', numero = ${completo ? "'45'" : 'NULL'}, complemento = 'Sala 3', bairro = 'Centro', cidade = 'Campinas', estado = 'SP' WHERE nome = 'Perito Paulo E2E'`);
 }
 
-test('@critical Nova perícia: ao escolher o perito, "Endereço do perito" vira opção de local; marcar copia o endereço (editável) para o local manual, desmarcar limpa, trocar o perito tira a cópia; fica gravado', async ({ page }) => {
+test('@critical Nova perícia: ao escolher o perito, "Endereço do perito" vira opção de local; marcar usa o endereço do cadastro (só leitura, sem campos editáveis), "Digitar outro endereço" volta a mostrar os campos vazios; fica gravado', async ({ page }) => {
   await enderecoDoPerito(true);
   await loginPelaTela(page);
   const j = await abrirNova(page, CNJ1);
@@ -533,17 +533,15 @@ test('@critical Nova perícia: ao escolher o perito, "Endereço do perito" vira 
   await semViolacoes(page, 'janela Nova Perícia com a opção do perito');
   await opcao.check();
   await expect(opcao).toBeChecked();
-  await expect(j.getByRole('radio', { name: 'Digitar outro endereço' })).not.toBeChecked();         // é a escolha do perito (os campos abrem para conferir/editar)
-  await expect(j.getByLabel('Nome/Referência do local', { exact: true })).toHaveValue('');                  // o local é só o endereço (sem nome de referência)
-  await expect(j.getByLabel('Logradouro', { exact: true })).toHaveValue('Rua do Consultório');
-  await expect(j.getByLabel('Número', { exact: true })).toHaveValue('45');
-  await expect(j.getByLabel('Cidade', { exact: true })).toHaveValue('Campinas');
-  await j.getByRole('radio', { name: 'Digitar outro endereço' }).check();                                   // escolher "digitar outro" tira a cópia do perito
+  await expect(j.getByRole('radio', { name: 'Digitar outro endereço' })).not.toBeChecked();         // é a escolha do perito: só o resumo (acima), sem campos para editar
+  await expect(j.getByLabel('Nome/Referência do local', { exact: true })).toHaveCount(0);
+  await expect(j.getByLabel('Logradouro', { exact: true })).toHaveCount(0);
+  await j.getByRole('radio', { name: 'Digitar outro endereço' }).check();                                   // escolher "digitar outro" tira a cópia do perito e abre os campos vazios
   await expect(opcao).not.toBeChecked();
   await expect(j.getByLabel('Logradouro', { exact: true })).toHaveValue('');
-  await opcao.check();
-  await j.getByLabel('Complemento', { exact: true }).fill('Sala 7');                                        // a cópia é editável
-  await expect(opcao).not.toBeChecked();                                                                    // editou: já não é igual ao cadastro
+  await opcao.check();                                                                                      // volta para o perito: campos somem de novo
+  await expect(opcao).toBeChecked();
+  await expect(j.getByLabel('Logradouro', { exact: true })).toHaveCount(0);
   await j.getByLabel('Data', { exact: true }).fill(util(10));
   await escolher(page, j, 'Tipo de perícia', 'Psicológica C7');
   await escolher(page, j, 'Responsável pela condução', 'Administrador de Testes');
@@ -551,9 +549,9 @@ test('@critical Nova perícia: ao escolher o perito, "Endereço do perito" vira 
   await aviso(page, 'Perícia criada!');
   const a = (await noBanco("SELECT * FROM pericia WHERE perito_id = ? AND logradouro = 'Rua do Consultório' ORDER BY id DESC LIMIT 1", [d.perito]))[0];
   expect({ perito: a.perito_id, log: a.logradouro, num: a.numero, compl: a.complemento, bairro: a.bairro, cidade: a.cidade, uf: a.estado, cep: a.cep })
-    .toEqual({ perito: d.perito, log: 'Rua do Consultório', num: '45', compl: 'Sala 7', bairro: 'Centro', cidade: 'Campinas', uf: 'SP', cep: '13015-001' });
-  // a coluna "Local" da lista mostra só o ENDEREÇO (nada de nome de referência)
-  await expect(page.getByRole('cell', { name: 'Rua do Consultório, 45 - Sala 7 - Centro - Campinas/SP - 13015-001', exact: true })).toBeVisible();
+    .toEqual({ perito: d.perito, log: 'Rua do Consultório', num: '45', compl: 'Sala 3', bairro: 'Centro', cidade: 'Campinas', uf: 'SP', cep: '13015-001' });
+  // a coluna "Local" da lista mostra só o ENDEREÇO (nada de nome de referência), igual ao cadastro do perito
+  await expect(page.getByRole('cell', { name: ENDERECO_PERITO, exact: true })).toBeVisible();
 });
 
 test('@critical Nova perícia: um só local — escolher réu, perito ou "digitar outro" troca a escolha anterior', async ({ page }) => {

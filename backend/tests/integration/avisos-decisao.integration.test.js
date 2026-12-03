@@ -95,7 +95,7 @@ test('a lista traz cliente, processo e os canais de cada cliente já marcados co
   assert.deepEqual([item.canais.email.disponivel, item.canais.sms.disponivel, item.canais.whatsapp.disponivel], [false, true, false]);
 });
 
-test('enviar por e-mail, SMS e WhatsApp: cada canal sai uma vez, o aviso vira "enviado" por quem decidiu, tudo fica no log e na auditoria, e o WhatsApp devolve número e texto para a tela abrir a conversa', async () => {
+test('enviar por e-mail, SMS e WhatsApp: cada canal sai uma vez, o aviso fica "baixa_pendente" até confirmar com "Dar baixa" (aí vira "enviado"), tudo fica no log e na auditoria, e o WhatsApp devolve número e texto para a tela abrir a conversa', async () => {
   const { c, aviso } = await umAviso();
   const r = await api(admin).post(`/api/avisos/${aviso.id}/enviar`).send({ canais: ['email', 'sms', 'whatsapp'] });
   assert.equal(r.status, 200, JSON.stringify(r.body));
@@ -103,12 +103,22 @@ test('enviar por e-mail, SMS e WhatsApp: cada canal sai uma vez, o aviso vira "e
   assert.deepEqual(r.body.dados.whatsapp, { numero: c.numero, texto: aviso.texto });
   assert.equal(emailsPara(c.email).length, 1);
   assert.deepEqual(sms.enviados, [{ numero: c.numero, mensagem: aviso.texto }]);
-  const [depois] = await F.avisos();
-  assert.deepEqual([depois.status, depois.modo, depois.decidido_por], ['enviado', 'tela', admin.id]);
+  let [depois] = await F.avisos();
+  assert.deepEqual([depois.status, depois.modo, depois.decidido_por], ['baixa_pendente', 'tela', admin.id], 'enviar não finaliza sozinho: fica aguardando confirmação');
   const log = await F.sql('SELECT canal, enviado, usuario_id, aviso_id FROM log_comunicacoes ORDER BY id');
   assert.deepEqual(log.map(l => [l.canal, l.enviado, l.usuario_id, l.aviso_id]), [['email', 1, admin.id, aviso.id], ['sms', 1, admin.id, aviso.id], ['whatsapp', 1, admin.id, aviso.id]]);
   assert.equal((await F.sql("SELECT COUNT(*) AS n FROM logs_auditoria WHERE tabela = 'avisos_cliente' AND acao = 'enviar' AND registro_id = ?", [aviso.id]))[0].n, 1);
   assert.equal((await F.sql('SELECT comunicado_enviado FROM pericia WHERE id = ?', [depois.pericia_id]))[0].comunicado_enviado, 1);
+  // ainda não confirmou "Dar baixa": não aparece no histórico, continua contando como pendente
+  assert.deepEqual((await api(admin).get('/api/avisos/historico')).body.dados, []);
+  assert.equal((await api(admin).get('/api/avisos/contagem')).body.dados.total, 1);
+  // confirma a baixa: só agora vira "enviado" e sai para o histórico
+  const baixa = await api(admin).post('/api/avisos/dar-baixa').send({ ids: [aviso.id] });
+  assert.equal(baixa.status, 200, JSON.stringify(baixa.body));
+  assert.deepEqual(baixa.body.dados, { confirmados: [aviso.id], total: 1 });
+  [depois] = await F.avisos();
+  assert.deepEqual([depois.status, depois.modo, depois.decidido_por], ['enviado', 'tela', admin.id]);
+  assert.equal((await F.sql("SELECT COUNT(*) AS n FROM logs_auditoria WHERE tabela = 'avisos_cliente' AND acao = 'dar_baixa' AND registro_id = ?", [aviso.id]))[0].n, 1);
   const hist = await api(admin).get('/api/avisos/historico');
   assert.deepEqual(hist.body.dados.map(h => [h.id, h.status, h.decidido_por_nome]), [[aviso.id, 'enviado', admin.nome]]);
 });
@@ -145,7 +155,7 @@ test('canal que o cliente não tem, canais vazios ou inventados: aviso de erro e
   assert.equal(smtp.registro.mensagens.length + sms.enviados.length, 0);
 });
 
-test('se NENHUM canal conseguir enviar, o aviso volta para a lista com o motivo (nada se perde) e pode ser tentado de novo; se um canal falhar e outro der certo, o aviso é dado como enviado', async () => {
+test('se NENHUM canal conseguir enviar, o aviso volta para a lista com o motivo (nada se perde) e pode ser tentado de novo; se um canal falhar e outro der certo, o aviso fica aguardando confirmação (baixa_pendente)', async () => {
   const { c, aviso } = await umAviso();
   senhaAceita = false;
   const falhou = await api(admin).post(`/api/avisos/${aviso.id}/enviar`).send({ canais: ['email'] });
@@ -160,11 +170,11 @@ test('se NENHUM canal conseguir enviar, o aviso volta para a lista com o motivo 
   assert.equal(parcial.status, 200, JSON.stringify(parcial.body));
   assert.deepEqual([parcial.body.dados.resultados.email.ok, parcial.body.dados.resultados.sms.ok], [true, false]);
   [depois] = await F.avisos();
-  assert.equal(depois.status, 'enviado');
+  assert.equal(depois.status, 'baixa_pendente');
   assert.equal(emailsPara(c.email).length, 1);
 });
 
-test('DUAS PESSOAS AO MESMO TEMPO: só uma é obedecida; a outra recebe "este aviso acabou de ser enviado" e pede a lista nova; o cliente recebe UM e-mail só — nunca dois', async () => {
+test('DUAS PESSOAS AO MESMO TEMPO: só uma é obedecida; a outra recebe o aviso de conflito e pede a lista nova; o cliente recebe UM e-mail só — nunca dois', async () => {
   const { c, aviso } = await umAviso();
   const outra = await F.usuario({ nivel: 1 });
   const [a, b] = await Promise.all([
@@ -174,14 +184,14 @@ test('DUAS PESSOAS AO MESMO TEMPO: só uma é obedecida; a outra recebe "este av
   const status = [a.status, b.status].sort();
   assert.deepEqual(status, [200, 409], `${a.status} / ${b.status}`);
   const perdedor = a.status === 409 ? a : b;
-  assert.match(perdedor.body.mensagem, /acabou de ser enviado|está sendo enviado/);
+  assert.match(perdedor.body.mensagem, /já foi processado|está sendo enviado/);
   assert.equal(perdedor.body.detalhes?.atualizar, true, 'a tela sabe que precisa atualizar a lista');
   assert.equal(emailsPara(c.email).length, 1, 'um único e-mail');
   assert.equal((await F.sql('SELECT COUNT(*) AS n FROM log_comunicacoes WHERE aviso_id = ?', [aviso.id]))[0].n, 1);
-  // depois que acabou: tentar de novo avisa quem foi e que já foi enviado
+  // depois que acabou: tentar de novo avisa quem foi e que já foi processado (continua baixa_pendente, nem precisou de "Dar baixa" pra barrar o segundo envio)
   const tarde = await api(outra).post(`/api/avisos/${aviso.id}/enviar`).send({ canais: ['email'] });
   assert.equal(tarde.status, 409);
-  assert.match(tarde.body.mensagem, /acabou de ser enviado por Pessoa/);
+  assert.match(tarde.body.mensagem, /já foi processado por Pessoa/);
 });
 
 test('enviar x descartar ao mesmo tempo: vence um só; descartar vale para todos, quem chega depois é avisado, e o descartado nunca é enviado', async () => {
@@ -193,7 +203,7 @@ test('enviar x descartar ao mesmo tempo: vence um só; descartar vale para todos
   ]);
   assert.deepEqual([env.status, des.status].sort(), [200, 409]);
   const [depois] = await F.avisos();
-  assert.equal(depois.status, env.status === 200 ? 'enviado' : 'descartado');
+  assert.equal(depois.status, env.status === 200 ? 'baixa_pendente' : 'descartado');
   assert.equal(emailsPara(c.email).length, env.status === 200 ? 1 : 0);
   // descartado: não dá para enviar nem descartar de novo
   const { aviso: segundo } = await umAviso();

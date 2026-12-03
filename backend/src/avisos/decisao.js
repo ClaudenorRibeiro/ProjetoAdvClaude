@@ -16,7 +16,7 @@ function mensagemConflito(aviso) {
   if (aviso.status === 'enviado') return `Este aviso acabou de ser enviado${por}. A lista foi atualizada.`;
   if (aviso.status === 'descartado') return `Este aviso acabou de ser descartado${por}. A lista foi atualizada.`;
   if (aviso.status === 'enviando') return 'Este aviso está sendo enviado por outra pessoa neste momento. A lista foi atualizada.';
-  if (aviso.status === 'baixa_pendente') return 'Este aviso já foi processado e está aguardando confirmação (\"Dar baixa\"). A lista foi atualizada.';
+  if (aviso.status === 'baixa_pendente') return `Este aviso já foi processado${por} e está aguardando confirmação ("Dar baixa"). A lista foi atualizada.`;
   return 'Este aviso não vale mais (o evento mudou ou já passou). A lista foi atualizada.';
 }
 
