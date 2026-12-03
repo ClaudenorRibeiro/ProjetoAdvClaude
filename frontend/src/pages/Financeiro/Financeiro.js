@@ -456,7 +456,7 @@ export function RepassesView({ podeAlterar, onMudou, processoId, subInicial = 'p
     <>
       {!embutido && <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{p.numProc || '—'}</td>}
       {!embutido && (
-        <td style={{ fontSize: 12, color: '#555', maxWidth: 220, whiteSpace: 'nowrap' }} title={p.NomeTituloProc || ''}>
+        <td style={{ fontSize: 12, color: '#555', maxWidth: 220, overflow: 'hidden', whiteSpace: 'nowrap' }} title={p.NomeTituloProc || ''}>
           {formatarNumeroPasta(p.numPasta)} — {p.NomeTituloProc ? truncarTituloProcesso(p.NomeTituloProc) : '—'}
         </td>
       )}
@@ -1013,7 +1013,7 @@ function ConsultaFinanceiro() {
                   <tr key={r.id}>
                     <td>{formatarNumeroPasta(r.numPasta)}</td>
                     <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{r.numProc || '—'}</td>
-                    <td style={{ fontSize: 12, color: '#555', maxWidth: 240, whiteSpace: 'nowrap' }} title={r.NomeTituloProc || ''}>{r.NomeTituloProc ? truncarTituloProcesso(r.NomeTituloProc) : '—'}</td>
+                    <td style={{ fontSize: 12, color: '#555', maxWidth: 240, overflow: 'hidden', whiteSpace: 'nowrap' }} title={r.NomeTituloProc || ''}>{r.NomeTituloProc ? truncarTituloProcesso(r.NomeTituloProc) : '—'}</td>
                     <td style={{ whiteSpace: 'nowrap', fontSize: 12 }}>{r.linha_tipo === 'multa' ? 'Multa — ' : ''}{rotuloCurtoTipoAcordo(r.acordo_tipo)} {r.numero_acordo}</td>
                     <td style={{ whiteSpace: 'nowrap' }}>{r.numero}/{r.total_parcelas}</td>
                     <td style={{ whiteSpace: 'nowrap' }}>{formatarData(r.vencimento)}</td>

@@ -350,7 +350,7 @@ export default function Audiencias() {
                       }
                     </td>
                     <td style={{ fontSize: '14px' }}>{a.pasta_numero_fmt || '—'}</td>
-                    <td style={{ maxWidth: '220px', whiteSpace: 'nowrap' }}>
+                    <td style={{ maxWidth: '220px', overflow: 'hidden', whiteSpace: 'nowrap' }}>
                       {a.pasta_titulo
                         ? <span
                           style={{ color: '#2563eb', cursor: 'pointer', textDecoration: 'underline', fontSize: '14px' }}
