@@ -283,6 +283,7 @@ export const avisosAPI = {
   editar:    (id, dados) => api.put(`/avisos/${id}`, dados),
   enviar:    (id, dados) => api.post(`/avisos/${id}/enviar`, dados),
   descartar: (id, dados) => api.post(`/avisos/${id}/descartar`, dados || {}),
+  darBaixa:  (ids) => api.post('/avisos/dar-baixa', { ids }),
 };
 
 // ============================================================

@@ -60,6 +60,16 @@ async function finalizar(id, { status, modo, motivo }) {
   );
 }
 
+// Confirma a baixa de UM aviso que já foi processado na tela (status 'baixa_pendente' -> 'enviado').
+// Usado pelo "Dar baixa" em lote: cada id é tentado separadamente para não travar os outros se um já tiver sido confirmado por outra pessoa.
+async function darBaixaUm(id, usuarioId) {
+  const [r] = await pool.execute(
+    `UPDATE avisos_cliente SET status = 'enviado', decidido_por = ?, decidido_em = NOW() WHERE id = ? AND status = 'baixa_pendente'`,
+    [usuarioId || null, id]
+  );
+  return r.affectedRows === 1;
+}
+
 async function gravarTexto(id, assunto, texto) {
   const [r] = await pool.execute(
     `UPDATE avisos_cliente SET assunto = ?, texto = ?, texto_editado = 1 WHERE id = ? AND status IN ('pendente', 'enviando')`,
@@ -91,4 +101,4 @@ async function cancelarObsoletos(modulo, { tabela, statusValidos }) {
         AND (x.status NOT IN (${lista}) OR x.data IS NULL OR x.data <> av.data_evento)`, [modulo]);
 }
 
-module.exports = { inserir, atualizarSeNaoEditado, buscar, reservar, liberar, finalizar, gravarTexto, liberarPresos, expirarPassados, cancelarObsoletos };
+module.exports = { inserir, atualizarSeNaoEditado, buscar, reservar, liberar, finalizar, darBaixaUm, gravarTexto, liberarPresos, expirarPassados, cancelarObsoletos };

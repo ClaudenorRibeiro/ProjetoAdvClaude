@@ -16,6 +16,7 @@ function mensagemConflito(aviso) {
   if (aviso.status === 'enviado') return `Este aviso acabou de ser enviado${por}. A lista foi atualizada.`;
   if (aviso.status === 'descartado') return `Este aviso acabou de ser descartado${por}. A lista foi atualizada.`;
   if (aviso.status === 'enviando') return 'Este aviso está sendo enviado por outra pessoa neste momento. A lista foi atualizada.';
+  if (aviso.status === 'baixa_pendente') return 'Este aviso já foi processado e está aguardando confirmação (\"Dar baixa\"). A lista foi atualizada.';
   return 'Este aviso não vale mais (o evento mudou ou já passou). A lista foi atualizada.';
 }
 
@@ -65,7 +66,10 @@ async function enviarAviso(id, corpo, usuario) {
       await armazenamento.liberar(id, `Falha no envio — ${erros}`);
       throw new ErroAviso(502, `Não foi possível enviar: ${erros}. O aviso continua na lista.`, { resultados });
     }
-    await armazenamento.finalizar(id, { status: 'enviado', modo: 'tela', motivo: null });
+    // Fica como "baixa_pendente" (não vai pro Histórico ainda): pelos 3 canais, só a própria pessoa sabe se o
+    // envio realmente terminou (o WhatsApp em especial só abre a conversa pronta, quem manda é ela mesma na aba).
+    // Só sai da lista de Pendentes quando confirmar com "Dar baixa".
+    await armazenamento.finalizar(id, { status: 'baixa_pendente', modo: 'tela', motivo: null });
     await auditoria.registrar(usuario.id, 'avisos_cliente', 'enviar', id, null, { canais, resultados: Object.fromEntries(Object.entries(resultados).map(([c, r]) => [c, r.ok])) });
     return { resultados, whatsapp: resultados.whatsapp ? { numero: resultados.whatsapp.destino, texto } : null };
   } catch (err) {
@@ -81,4 +85,21 @@ async function descartarAviso(id, corpo, usuario) {
   await auditoria.registrar(usuario.id, 'avisos_cliente', 'descartar', id, null, { motivo: motivo || null });
 }
 
-module.exports = { ErroAviso, enviarAviso, descartarAviso, editarAviso, mensagemConflito };
+// Confirma a baixa de um ou mais avisos já processados (status 'baixa_pendente'). Ids fora da permissão
+// do usuário, ou que outra pessoa já confirmou antes, são simplesmente ignorados (sem erro).
+async function darBaixaAvisos(ids, usuario, modulosPermitidos) {
+  const lista = [...new Set((Array.isArray(ids) ? ids : []).map(Number).filter(Number.isInteger))];
+  if (!lista.length) throw new ErroAviso(400, 'Selecione ao menos um aviso');
+  const confirmados = [];
+  for (const id of lista) {
+    const aviso = await armazenamento.buscar(id);
+    if (!aviso || !modulosPermitidos.includes(aviso.modulo)) continue;
+    if (await armazenamento.darBaixaUm(id, usuario.id)) {
+      confirmados.push(id);
+      await auditoria.registrar(usuario.id, 'avisos_cliente', 'dar_baixa', id, null, null);
+    }
+  }
+  return { confirmados, total: lista.length };
+}
+
+module.exports = { ErroAviso, enviarAviso, descartarAviso, editarAviso, darBaixaAvisos, mensagemConflito };

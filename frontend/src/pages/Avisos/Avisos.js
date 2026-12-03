@@ -20,12 +20,14 @@ export default function Avisos() {
   const [ocupado, setOcupado] = useState(false);
   const [editando, setEditando] = useState(null);
   const [descartando, setDescartando] = useState(null);
+  const [selecionados, setSelecionados] = useState(() => new Set());
 
   const carregar = useCallback(async () => {
     try {
       const [p, h] = await Promise.all([avisosAPI.listar(), avisosAPI.historico()]);
       setItens(p.data.dados.itens);
       setHistorico(h.data.dados);
+      setSelecionados(new Set()); // a lista mudou — IDs selecionados antes podem não valer mais
     } catch { toast.error('Não foi possível carregar os avisos'); }
     finally { setCarregando(false); }
   }, []);
@@ -55,7 +57,7 @@ export default function Avisos() {
       const wa = data.dados?.whatsapp;
       const link = wa ? linkWhatsApp(wa.numero, wa.texto) : null;
       if (janela && link) janela.location = link; else if (janela) janela.close();
-      toast.success('Aviso enviado');
+      toast.success('Processado — marque o checkbox e clique em "Dar baixa" quando confirmar o envio');
       await carregar();
     } catch (err) {
       if (janela) janela.close();
@@ -63,7 +65,25 @@ export default function Avisos() {
     } finally { setOcupado(false); }
   }
 
+  function alternarSelecao(id) {
+    setSelecionados(s => { const novo = new Set(s); novo.has(id) ? novo.delete(id) : novo.add(id); return novo; });
+  }
+
+  async function darBaixa() {
+    const ids = [...selecionados];
+    if (!ids.length) return;
+    setOcupado(true);
+    try {
+      const { data } = await avisosAPI.darBaixa(ids);
+      const n = data.dados.confirmados.length;
+      toast.success(n === ids.length ? `Baixa confirmada em ${n}` : `Baixa confirmada em ${n} de ${ids.length} (os demais já tinham sido decididos)`);
+      await carregar();
+    } catch (err) { tratarErro(err, 'Não foi possível dar baixa'); }
+    finally { setOcupado(false); }
+  }
+
   const pendentes = itens.length;
+  const aguardandoBaixa = itens.filter(i => i.status === 'baixa_pendente').length;
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 12 }}>
@@ -79,7 +99,19 @@ export default function Avisos() {
       </div>
       {carregando ? <div className="loading">Carregando...</div> : aba === 'historico' ? <HistoricoAvisos itens={historico} /> : (
         pendentes === 0 ? <p style={{ color: '#5b6472' }}>Nenhum aviso aguardando conferência.</p>
-          : itens.map(a => <AvisoCartao key={a.id} aviso={a} ocupado={ocupado} onEnviar={enviar} onEditar={setEditando} onDescartar={setDescartando} />)
+          : (
+            <>
+              {aguardandoBaixa > 0 && (
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 10 }}>
+                  <button className="btn btn-primary" disabled={!selecionados.size || ocupado} onClick={darBaixa}>
+                    Dar baixa{selecionados.size ? ` (${selecionados.size})` : ''}
+                  </button>
+                </div>
+              )}
+              {itens.map(a => <AvisoCartao key={a.id} aviso={a} ocupado={ocupado} onEnviar={enviar} onEditar={setEditando} onDescartar={setDescartando}
+                selecionado={selecionados.has(a.id)} onSelecionar={() => alternarSelecao(a.id)} />)}
+            </>
+          )
       )}
       {editando && <EditarAviso aviso={editando} onFechar={() => setEditando(null)} onSalvo={() => { setEditando(null); carregar(); }} onConflito={() => { setEditando(null); carregar(); }} />}
       {descartando && (

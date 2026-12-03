@@ -684,7 +684,7 @@ CREATE TABLE `avisos_cliente` (
   `assunto` varchar(200) NOT NULL,
   `texto` text NOT NULL,
   `texto_editado` tinyint(1) NOT NULL DEFAULT '0' COMMENT '1 = alguem editou o texto na tela (nao regenerar)',
-  `status` varchar(15) NOT NULL DEFAULT 'pendente' COMMENT 'pendente | enviado | descartado | expirado | cancelado',
+  `status` varchar(15) NOT NULL DEFAULT 'pendente' COMMENT 'pendente | enviando | baixa_pendente | enviado | descartado | expirado | cancelado',
   `modo` varchar(10) DEFAULT NULL COMMENT 'tela | automatico (como foi decidido)',
   `decidido_por` int DEFAULT NULL,
   `decidido_em` datetime DEFAULT NULL,

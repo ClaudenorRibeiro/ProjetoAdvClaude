@@ -16,7 +16,7 @@ const marcadores = (n) => Array(n).fill('?').join(', ');
 // Pendentes dos módulos permitidos, já com nome do cliente e os canais que ele tem (e-mail, SMS se a Comtele estiver ativa, WhatsApp).
 async function listarPendentes(modulos) {
   if (!modulos.length) return { itens: [], smsAtivo: await smsHabilitado() };
-  const [rows] = await pool.execute(`${SQL_BASE} WHERE a.status IN ('pendente', 'enviando') AND a.modulo IN (${marcadores(modulos.length)}) ORDER BY a.data_evento, a.id`, modulos);
+  const [rows] = await pool.execute(`${SQL_BASE} WHERE a.status IN ('pendente', 'enviando', 'baixa_pendente') AND a.modulo IN (${marcadores(modulos.length)}) ORDER BY a.data_evento, a.id`, modulos);
   const smsAtivo = await smsHabilitado();
   const itens = [];
   for (const r of rows) {
@@ -37,7 +37,7 @@ async function listarPendentes(modulos) {
 
 async function contarPendentes(modulos) {
   if (!modulos.length) return 0;
-  const [[r]] = await pool.execute(`SELECT COUNT(*) AS total FROM avisos_cliente WHERE status = 'pendente' AND modulo IN (${marcadores(modulos.length)})`, modulos);
+  const [[r]] = await pool.execute(`SELECT COUNT(*) AS total FROM avisos_cliente WHERE status IN ('pendente', 'baixa_pendente') AND modulo IN (${marcadores(modulos.length)})`, modulos);
   return r.total;
 }
 
@@ -45,7 +45,7 @@ async function contarPendentes(modulos) {
 async function listarHistorico(modulos, limite = 100) {
   if (!modulos.length) return [];
   const [rows] = await pool.execute(
-    `${SQL_BASE} WHERE a.status NOT IN ('pendente', 'enviando') AND a.modulo IN (${marcadores(modulos.length)}) ORDER BY a.decidido_em DESC, a.id DESC LIMIT ${Number(limite) || 100}`, modulos);
+    `${SQL_BASE} WHERE a.status NOT IN ('pendente', 'enviando', 'baixa_pendente') AND a.modulo IN (${marcadores(modulos.length)}) ORDER BY a.decidido_em DESC, a.id DESC LIMIT ${Number(limite) || 100}`, modulos);
   return rows;
 }
 

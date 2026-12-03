@@ -246,6 +246,7 @@ router.get('/avisos',                  autenticar, avisosCtrl.listar);
 router.get('/avisos/contagem',         autenticar, avisosCtrl.contagem);
 router.get('/avisos/historico',        autenticar, avisosCtrl.historico);
 router.post('/avisos/atualizar',       autenticar, avisosCtrl.atualizar);
+router.post('/avisos/dar-baixa',       autenticar, avisosCtrl.darBaixa);
 router.put('/avisos/:id',              autenticar, comIdNumerico(avisosCtrl.editar, 'Aviso não encontrado'));
 router.post('/avisos/:id/enviar',      autenticar, comIdNumerico(avisosCtrl.enviar, 'Aviso não encontrado'));
 router.post('/avisos/:id/descartar',   autenticar, comIdNumerico(avisosCtrl.descartar, 'Aviso não encontrado'));

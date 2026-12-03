@@ -69,4 +69,14 @@ async function descartar(req, res) {
   } catch (err) { return responderErro(res, err); }
 }
 
-module.exports = { listar, contagem, historico, atualizar, editar, enviar, descartar };
+// Confirma em lote que o envio de cada aviso selecionado (status "baixa_pendente") foi realmente concluído.
+async function darBaixa(req, res) {
+  try {
+    const modulos = await modulosPermitidos(req.usuario);
+    if (!modulos.length) return erro(res, 'Sem permissão para os avisos', 403);
+    const r = await decisao.darBaixaAvisos(req.body?.ids, req.usuario, modulos);
+    return sucesso(res, r, 'Baixa confirmada');
+  } catch (err) { return responderErro(res, err); }
+}
+
+module.exports = { listar, contagem, historico, atualizar, editar, enviar, descartar, darBaixa };
