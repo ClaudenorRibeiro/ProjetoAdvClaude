@@ -1999,20 +1999,29 @@ function ModalAndamento({ processoId, andamento, onFechar }) {
 function partesUnicasDaPasta(processos) {
   const vistos = { autor: new Set(), reu: new Set(), perito: new Set() };
   const out    = { autor: [], reu: [], perito: [] };
-  const juntar = (arr, papel) => (arr || []).forEach(p => {
+  // ehPoloCliente: o processo (pr.cliente_polo) marca esse papel como o cliente do escritório.
+  // Se a mesma pessoa aparecer em mais de um processo da pasta, basta valer em um deles.
+  const juntar = (arr, papel, ehPoloCliente) => (arr || []).forEach(p => {
     if (!p.pessoa_id) return;
     const chave = `${p.tipo_pessoa}:${p.pessoa_id}`;
-    if (vistos[papel].has(chave)) return;
+    if (vistos[papel].has(chave)) {
+      if (ehPoloCliente) {
+        const existente = out[papel].find(x => x.tipo_pessoa === p.tipo_pessoa && x.pessoa_id === p.pessoa_id);
+        if (existente) existente.cliente = true;
+      }
+      return;
+    }
     vistos[papel].add(chave);
     out[papel].push({
       pessoa_id: p.pessoa_id, tipo_pessoa: p.tipo_pessoa, nome: p.nome,
       responsavel_nome: p.responsavel_nome || null, parentesco_nome: p.parentesco_nome || null,
+      cliente: !!ehPoloCliente,
     });
   });
   (processos || []).forEach(pr => {
-    juntar(pr.autores, 'autor');
-    juntar(pr.reus,    'reu');
-    juntar(pr.peritos, 'perito');
+    juntar(pr.autores, 'autor',  pr.cliente_polo === 'autor');
+    juntar(pr.reus,    'reu',    pr.cliente_polo === 'reu');
+    juntar(pr.peritos, 'perito', false);
   });
   return out;
 }
@@ -2138,6 +2147,9 @@ function ItemParteContato({ parte, smsAtivo, onReload }) {
         borderBottom: '1px solid #f1f5f9', borderRadius: '6px',
         background: 'transparent', transition: 'background-color 0.15s' }}>
       <span className={`badge ${info.cls}`} style={{ minWidth: '58px', textAlign: 'center' }}>{info.label}</span>
+      {parte.cliente && (
+        <span className="badge badge-verde" title="Este é o cliente do escritório neste processo">Cliente</span>
+      )}
       <span style={{ flex: 1, minWidth: 0 }}>
         {podePessoas ? (
         <button type="button" onClick={() => setVerCadastro(true)}
