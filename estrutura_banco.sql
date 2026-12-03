@@ -78,6 +78,7 @@ CREATE TABLE `acordo` (
   `beneficiario_cliente_tipo` varchar(10) DEFAULT NULL,
   `beneficiario_cliente_id` int DEFAULT NULL,
   `beneficiario_cliente_conta_id` int DEFAULT NULL,
+  `conta_financeira_id` int DEFAULT NULL COMMENT 'conta do escritorio onde o reu deve pagar/depositar (informativo; pre-preenche a conta ao lancar o recebimento de cada parcela)',
   `status` varchar(20) NOT NULL DEFAULT 'ativo',
   `criado_por` int DEFAULT NULL,
   `criado_em` datetime DEFAULT CURRENT_TIMESTAMP,
@@ -87,7 +88,9 @@ CREATE TABLE `acordo` (
   KEY `processo_id` (`processo_id`),
   KEY `criado_por` (`criado_por`),
   KEY `fk_acordo_alterado` (`alterado_por`),
+  KEY `idx_acordo_conta_financeira` (`conta_financeira_id`),
   CONSTRAINT `fk_acordo_alterado` FOREIGN KEY (`alterado_por`) REFERENCES `usuarios` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_acordo_conta_financeira` FOREIGN KEY (`conta_financeira_id`) REFERENCES `conta_financeira` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_acordo_criado` FOREIGN KEY (`criado_por`) REFERENCES `usuarios` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_acordo_proc` FOREIGN KEY (`processo_id`) REFERENCES `tblproc` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB AUTO_INCREMENT=10 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

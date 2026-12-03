@@ -158,6 +158,17 @@ async function resolverContaEscritorio(conn, contaId) {
   return rows[0];
 }
 
+// Conta de recebimento do acordo/alvará/avulso: é só informativa (avisa o réu onde pagar e pré-preenche o
+// recebimento de cada parcela) — por isso, ao contrário de resolverContaEscritorio, pode ficar vazia.
+async function resolverContaFinanceiraOpcional(conn, contaId) {
+  if (contaId === undefined || contaId === null || contaId === '') return null;
+  const id = inteiroPositivo(contaId);
+  if (!id) throw erroValidacaoFinanceiro('Conta de recebimento inválida.');
+  const [rows] = await conn.execute('SELECT id FROM conta_financeira WHERE id=? AND ativo=1 LIMIT 1', [id]);
+  if (!rows.length) throw erroValidacaoFinanceiro('A conta de recebimento informada não está ativa.');
+  return id;
+}
+
 async function resolverFormaPagamento(conn, formaId, tipoConta) {
   const id = inteiroPositivo(formaId);
   if (!id) throw erroValidacaoFinanceiro('Informe a forma de recebimento ou pagamento.');
@@ -616,6 +627,7 @@ async function listarAcordos(req, res) {
     if (!processoId) return naoEncontrado(res, 'Processo não encontrado');
     const [acordos] = await pool.execute(
       `SELECT a.*,
+              cf.nome AS conta_financeira_nome, ifin.nome AS conta_financeira_instituicao,
               (SELECT COUNT(*) FROM acordo_parcela ap WHERE ap.acordo_id = a.id) AS total_parcelas_real,
               (SELECT COUNT(*) FROM acordo_parcela ap WHERE ap.acordo_id = a.id AND ap.status = 'pago') AS parcelas_pagas,
               (SELECT COALESCE(SUM(ap.valor_bruto),0) FROM acordo_parcela ap WHERE ap.acordo_id = a.id AND ap.status = 'pago') AS total_recebido,
@@ -623,6 +635,8 @@ async function listarAcordos(req, res) {
               -- Mesma numeração usada nas descrições da conta corrente.
               (SELECT COUNT(*) FROM acordo a2 WHERE a2.processo_id = a.processo_id AND a2.tipo = a.tipo AND a2.id <= a.id) AS numero_acordo
        FROM acordo a
+       LEFT JOIN conta_financeira cf ON cf.id = a.conta_financeira_id
+       LEFT JOIN instituicao_financeira ifin ON ifin.id = cf.instituicao_financeira_id
        WHERE a.processo_id = ?
        ORDER BY a.id DESC`,
       [processoId]
@@ -717,13 +731,15 @@ async function criarAcordo(req, res) {
   try {
     await conn.beginTransaction();
     const destinoCliente = await resolverClientePadrao(conn, beneficiario_cliente_tipo, beneficiario_cliente_id, beneficiario_cliente_conta_id);
+    const contaFinanceiraId = await resolverContaFinanceiraOpcional(conn, req.body.conta_financeira_id);
     const [a] = await conn.execute(
       `INSERT INTO acordo (processo_id, tipo, descricao, valor_total, qtd_parcelas, data_primeira, criado_por,
-        beneficiario_cliente_tipo, beneficiario_cliente_id, beneficiario_cliente_conta_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        beneficiario_cliente_tipo, beneficiario_cliente_id, beneficiario_cliente_conta_id, conta_financeira_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [processoId, tipoAcordo, descricao || null, round2(valor_total), parseInt(qtd_parcelas, 10) || parcelas.length,
        data_primeira || parcelas[0].vencimento, req.usuario.id,
-       destinoCliente ? destinoCliente.tipo : null, destinoCliente ? destinoCliente.pessoaId : null, destinoCliente ? destinoCliente.contaId : null]
+       destinoCliente ? destinoCliente.tipo : null, destinoCliente ? destinoCliente.pessoaId : null, destinoCliente ? destinoCliente.contaId : null,
+       contaFinanceiraId]
     );
     const acordoId = a.insertId;
     await inserirParcelas(conn, acordoId, parcelas, req.usuario.id, valor_total, destinoCliente);
@@ -922,6 +938,7 @@ async function atualizarAcordo(req, res) {
     // Cliente padrão: pessoa obrigatória, conta opcional (sem conta = principal ou "em mãos" na hora do repasse).
     // O objeto é reconstruído com os dados do formulário (resolverClientePadrao devolve tipo da PESSOA, nunca o da conta).
     const destinoCliente = await resolverClientePadrao(conn, beneficiario_cliente_tipo, beneficiario_cliente_id, beneficiario_cliente_conta_id);
+    const contaFinanceiraId = await resolverContaFinanceiraOpcional(conn, req.body.conta_financeira_id);
 
     // Recalcula e valida TODAS as parcelas antes de gravar qualquer coisa — inclusive que a
     // soma dos valores brutos bate EXATAMENTE com o valor total informado para o acordo.
@@ -934,12 +951,12 @@ async function atualizarAcordo(req, res) {
 
     await conn.execute(
       `UPDATE acordo SET descricao = ?, valor_total = ?, qtd_parcelas = ?, data_primeira = ?,
-              beneficiario_cliente_tipo=?, beneficiario_cliente_id=?, beneficiario_cliente_conta_id=?,
+              beneficiario_cliente_tipo=?, beneficiario_cliente_id=?, beneficiario_cliente_conta_id=?, conta_financeira_id=?,
               alterado_por = ?, alterado_em = NOW() WHERE id = ?`,
       [descricao || null, round2(valor_total), parseInt(qtd_parcelas, 10) || parcelas.length,
        data_primeira || parcelas[0].vencimento,
        destinoCliente ? destinoCliente.tipo : null, destinoCliente ? destinoCliente.pessoaId : null,
-       destinoCliente ? destinoCliente.contaId : null, req.usuario.id, id]
+       destinoCliente ? destinoCliente.contaId : null, contaFinanceiraId, req.usuario.id, id]
     );
 
     // Diff das parcelas — MANTÉM os IDs p/ preservar o histórico de cada parcela.

@@ -1249,6 +1249,11 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
           {acordo.numero_acordo != null && ` - ${tipoLabel} ${acordo.numero_acordo}`}
         </span>
         {acordo.descricao && <span style={{ color: '#6b7280', fontSize: '13px' }}>· {acordo.descricao}</span>}
+        {acordo.conta_financeira_nome && (
+          <span style={{ color: '#6b7280', fontSize: '13px' }}>
+            · Conta: {acordo.conta_financeira_instituicao ? `${acordo.conta_financeira_instituicao} — ${acordo.conta_financeira_nome}` : acordo.conta_financeira_nome}
+          </span>
+        )}
         <div style={{ marginLeft: 'auto', display: 'flex', gap: '6px' }}>
           {/* Acordo cancelado vira registro permanente: sem Editar/Excluir/Cancelar */}
           {!cancelado && podeAlterar && <button className="btn btn-outline" style={{ fontSize: '11px', padding: '3px 8px' }} onClick={onEditar}>Editar</button>}
@@ -1441,7 +1446,7 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
 
       {/* Pergunta a data do recebimento antes de dar a baixa (default hoje) */}
       {recebendo && (
-        <ModalReceberParcela parcela={recebendo}
+        <ModalReceberParcela parcela={recebendo} contaPadrao={acordo.conta_financeira_id}
           onCancelar={() => setRecebendo(null)}
           onConfirmar={(dados) => pagar(recebendo, dados)} />
       )}
@@ -1463,6 +1468,7 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
       )}
       {recebendoMulta && (
         <ModalReceberParcela parcela={recebendoMulta} titulo={`Receber multa da parcela ${recebendoMulta.numero}`} valorExibido={recebendoMulta.multa?.valor_bruto}
+          contaPadrao={acordo.conta_financeira_id}
           onCancelar={() => setRecebendoMulta(null)}
           onConfirmar={(dados) => receberMulta(recebendoMulta, dados)} />
       )}
@@ -1636,7 +1642,7 @@ function ModalHistoricoParcela({ parcela, onFechar }) {
 // ============================================================
 // MODAL: data do recebimento de uma parcela
 // ============================================================
-function ModalReceberParcela({ parcela, onCancelar, onConfirmar, titulo, valorExibido }) {
+function ModalReceberParcela({ parcela, onCancelar, onConfirmar, titulo, valorExibido, contaPadrao }) {
   const [data, setData] = useState(hojeLocal());          // data em que o réu pagou (default hoje)
   const [formaId, setFormaId] = useState('');             // forma de pagamento do recebimento
   const [identificacao, setIdentificacao] = useState(''); // identificação no extrato bancário
@@ -1654,9 +1660,10 @@ function ModalReceberParcela({ parcela, onCancelar, onConfirmar, titulo, valorEx
       .catch(() => toast.error('Erro ao carregar formas de pagamento'));
   }, []);
   useEffect(() => {
-    // Sugere a conta principal do escritório; sem principal, o caixa em espécie (se houver um só) — dinheiro em mãos.
+    // Sugere a conta informada no cadastro do acordo (se houver); senão a principal do escritório,
+    // ou, sem principal, o caixa em espécie (se houver um só) — dinheiro em mãos.
     financeiroAPI.contasEscritorio().then(({ data }) => {
-      if (data.ok) { setContasEscritorio(data.dados); setContaEscritorioId(atual => atual || contaEscritorioPadrao(data.dados)); }
+      if (data.ok) { setContasEscritorio(data.dados); setContaEscritorioId(atual => atual || String(contaPadrao || '') || contaEscritorioPadrao(data.dados)); }
     }).catch(() => toast.error('Erro ao carregar contas do escritório'));
   }, []);
   // Forma de recebimento: com uma só compatível com a conta escolhida, ela já vem escolhida.
@@ -1925,6 +1932,9 @@ export function ModalAcordo({ processoId, acordoId, tipo, onFechar, descricaoIni
   const [contasBeneficiario, setContasBeneficiario] = useState([]);
   const [contaBeneficiarioId, setContaBeneficiarioId] = useState('');
   const [modalNovaContaBeneficiario, setModalNovaContaBeneficiario] = useState(false);
+  // Conta do ESCRITÓRIO onde o réu deve pagar/depositar (informativo; pré-preenche o recebimento de cada parcela).
+  const [contasEscritorioAcordo, setContasEscritorioAcordo] = useState([]);
+  const [contaFinanceiraId, setContaFinanceiraId] = useState('');
   // Mesma guarda contra resposta desatualizada usada em ModalRepasse: trocar de beneficiário
   // rápido não pode deixar a conta bancária de outra pessoa selecionada (auditoria 23/09).
   const contasBeneficiarioSeqRef = useRef(0);
@@ -1944,6 +1954,12 @@ export function ModalAcordo({ processoId, acordoId, tipo, onFechar, descricaoIni
       }
     }).catch(() => toast.error('Erro ao carregar pessoas vinculadas ao processo'));
   }, [processoId]);
+  useEffect(() => {
+    // Sugere a conta principal do escritório; em edição, o valor já salvo (carregado abaixo) prevalece.
+    financeiroAPI.contasEscritorio().then(({ data }) => {
+      if (data.ok) { setContasEscritorioAcordo(data.dados); if (!acordoId) setContaFinanceiraId(atual => atual || contaEscritorioPadrao(data.dados)); }
+    }).catch(() => toast.error('Erro ao carregar contas do escritório'));
+  }, [acordoId]);
   useEffect(() => {
     const minhaSeq = ++contasBeneficiarioSeqRef.current;
     if (!beneficiarioTipo || !beneficiarioId) { setContasBeneficiario([]); return; }
@@ -1976,6 +1992,7 @@ export function ModalAcordo({ processoId, acordoId, tipo, onFechar, descricaoIni
         setBeneficiarioTipo(data.dados.beneficiario_cliente_tipo || '');
         setBeneficiarioId(data.dados.beneficiario_cliente_id || '');
         setContaBeneficiarioId(data.dados.beneficiario_cliente_conta_id || '');
+        setContaFinanceiraId(data.dados.conta_financeira_id || '');
         setCab({
           descricao: data.dados.descricao || '', valor_total: numeroParaMascaraMoeda(data.dados.valor_total),
           qtd_parcelas: soNumeroParcelas(data.dados.qtd_parcelas), data_primeira: String(data.dados.data_primeira).slice(0, 10),
@@ -2109,6 +2126,7 @@ export function ModalAcordo({ processoId, acordoId, tipo, onFechar, descricaoIni
       qtd_parcelas: parcelasNum.length, data_primeira: parcelasNum[0].vencimento, parcelas: parcelasNum,
       beneficiario_cliente_tipo: avulso ? null : (beneficiarioTipo || null), beneficiario_cliente_id: avulso ? null : (beneficiarioId || null),
       beneficiario_cliente_conta_id: avulso ? null : (contaBeneficiarioId || null),
+      conta_financeira_id: contaFinanceiraId || null,
     };
     try {
       if (acordoId) await financeiroAPI.atualizarAcordo(acordoId, payload);
@@ -2160,6 +2178,15 @@ export function ModalAcordo({ processoId, acordoId, tipo, onFechar, descricaoIni
             <label className="form-label">Descrição (opcional)</label>
             <input aria-label="Descrição (opcional)" className="form-control" autoComplete="off" value={cab.descricao}
               onChange={e => setC('descricao', e.target.value)} placeholder={avulso ? 'Ex: Honorários combinados à parte' : 'Ex: Acordo trabalhista homologado'} />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Conta de recebimento (opcional)</label>
+            <select aria-label="Conta de recebimento (opcional)" className="form-control" value={contaFinanceiraId}
+              onChange={e => setContaFinanceiraId(e.target.value)}>
+              <option value="">— Não informar agora —</option>
+              {contasEscritorioAcordo.map(c => <option key={c.id} value={c.id}>{c.instituicao_nome ? `${c.instituicao_nome} — ${c.nome}` : c.nome}</option>)}
+            </select>
+            <small style={{ color: '#5b6472', fontSize: 12 }}>Em qual conta do escritório o réu deve pagar/depositar. Só avisa; pré-preenche (mas não trava) a conta ao lançar o recebimento de cada parcela.</small>
           </div>
           {!avulso && <div className="grid-2" style={{ gap: '12px' }}>
             <div className="form-group"><label className="form-label">Beneficiário padrão das parcelas</label>
