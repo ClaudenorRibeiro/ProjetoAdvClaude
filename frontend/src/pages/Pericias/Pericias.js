@@ -75,6 +75,7 @@ export default function Pericias() {
   const [tipos, setTipos]         = useState([]);
   const [carregando, setCarregando] = useState(false);
   const [modalAberto, setModalAberto] = useState(false);
+  const [modalLeitura, setModalLeitura] = useState(false);
   const [editando, setEditando]   = useState(null);
   // Modais de ação
   const [cancelando, setCancelando] = useState(null);  // perícia a cancelar
@@ -123,10 +124,10 @@ export default function Pericias() {
 
   // Abre a edição com a perícia COMPLETA. A linha da lista (listar) não traz o endereço
   // estruturado nem o responsável; sem eles, salvar gravaria NULL e apagaria esses dados.
-  async function abrirEdicao(p) {
+  async function abrirEdicao(p, leitura = false) {
     try {
       const { data } = await periciasAPI.buscar(p.id);
-      if (data.ok) { setEditando(data.dados); setModalAberto(true); }
+      if (data.ok) { setEditando(data.dados); setModalLeitura(leitura); setModalAberto(true); }
       else toast.error('Erro ao carregar perícia');
     } catch { toast.error('Erro ao carregar perícia'); }
   }
@@ -262,9 +263,15 @@ export default function Pericias() {
                       </td>
                       <td style={{maxWidth:'220px',overflow:'hidden',whiteSpace:'nowrap'}} title={p.pasta_titulo || ''}>
                         {/* Formato padrão do sistema: "0010 — Título" */}
-                        {p.pasta_numero
-                          ? `${String(p.pasta_numero).padStart(4,'0')} — ${p.pasta_titulo ? truncarTituloProcesso(p.pasta_titulo) : ''}`
-                          : (p.pasta_titulo ? truncarTituloProcesso(p.pasta_titulo) : '—')}
+                        {p.pasta_numero || p.pasta_titulo
+                          ? <span
+                            style={{ color: '#2563eb', cursor: 'pointer', textDecoration: 'underline', fontSize: '14px' }}
+                            onClick={() => abrirEdicao(p, true)}>
+                            {p.pasta_numero
+                              ? `${String(p.pasta_numero).padStart(4,'0')} — ${p.pasta_titulo ? truncarTituloProcesso(p.pasta_titulo) : ''}`
+                              : truncarTituloProcesso(p.pasta_titulo)}
+                          </span>
+                          : '—'}
                       </td>
                       <td>{p.tipo_nome || '—'}</td>
                       <td>
@@ -284,7 +291,7 @@ export default function Pericias() {
                             // Marcar realizada — só quando agendada
                             { label: 'Marcar realizada', icone: '✅', oculto: !agendada, onClick: () => pedirMarcarRealizada(p) },
                             { label: 'Gerar documento', icone: '📄', oculto: !temPermissao('documentos','cadastrar'), gerarDoc: { ancoraTipo: 'pericia', ancoraId: p.id } },
-                            { label: aguardandoData ? 'Informar data' : 'Editar', icone: '✏️', oculto: !(agendada || aguardandoData), onClick: () => abrirEdicao(p) },
+                            { label: aguardandoData ? 'Informar data' : 'Editar', icone: '✏️', oculto: !(agendada || aguardandoData), onClick: () => abrirEdicao(p, false) },
                             { label: 'Remarcar', icone: '🔁', oculto: !agendada, onClick: () => setRemarcando(p) },
                             { label: 'Marcar como remarcada', icone: '↪️', oculto: !agendada, onClick: () => setMarcandoRemarcada(p) },
                             { label: 'Cancelar', icone: '✖', oculto: !agendada, onClick: () => setCancelando(p) },
@@ -315,8 +322,10 @@ export default function Pericias() {
 
       {modalAberto && (
         <ModalPericia tipos={tipos} pericia={editando}
+          somenteLeitura={modalLeitura}
+          podeEditar={temPermissao('pericias','alterar') && (editando?.status === 'agendada' || !editando?.status || editando?.status === 'aguardando_data')}
           onTiposChange={() => periciasAPI.tipos().then(r => { if (r.data.ok) setTipos(r.data.dados); })}
-          onFechar={(reload) => { setModalAberto(false); if(reload) carregar(); }} />
+          onFechar={(reload) => { setModalAberto(false); setModalLeitura(false); if(reload) carregar(); }} />
       )}
       {cancelando && (
         <ModalCancelar pericia={cancelando}
