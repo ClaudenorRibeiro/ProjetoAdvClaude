@@ -225,15 +225,20 @@ export default function Prazos() {
                   const outroFazendo  = p.fazendo_por && !euFazendo;
                   const ativo         = !['concluido','cancelado'].includes(p.status);
                   return (
-                  <tr key={p.id} className={['concluido','cancelado'].includes(p.status) ? '' : corPrazo(p.dias_restantes)}
-                    style={{ cursor: 'pointer' }} title="Ver detalhes do prazo"
-                    onClick={() => { setPrazoEmLeitura(true); setPrazoEditando(p); }}>
-                    <td style={{ whiteSpace: 'nowrap' }} onClick={e => e.stopPropagation()}>
+                  <tr key={p.id} className={['concluido','cancelado'].includes(p.status) ? '' : corPrazo(p.dias_restantes)}>
+                    <td style={{ whiteSpace: 'nowrap' }}>
                       <NumeroProcessoCopiavel numero={p.processo_numero}
                         href={p.pasta_id ? `/processos/pasta/${p.pasta_id}` : undefined}
                         onAbrir={p.pasta_id ? () => navigate(`/processos/pasta/${p.pasta_id}`) : undefined} />
                     </td>
-                    <td>{p.pasta_numero_fmt} — {p.pasta_titulo}</td>
+                    <td>
+                      <span
+                        style={{ color: '#2563eb', cursor: 'pointer', textDecoration: 'underline' }}
+                        title="Ver detalhes do prazo"
+                        onClick={() => { setPrazoEmLeitura(true); setPrazoEditando(p); }}>
+                        {p.pasta_numero_fmt} — {p.pasta_titulo}
+                      </span>
+                    </td>
                     <td>{p.subtipo_nome || p.descricao || '—'}</td>
                     <td>{formatarData(p.data_vencimento)}</td>
                     <td>
@@ -272,7 +277,7 @@ export default function Prazos() {
                     <td style={{ textAlign: 'center' }}>
                       <EtiquetaCelula slot={p.etiqueta_pessoal} definicoes={etqDefs} />
                     </td>
-                    <td onClick={e => e.stopPropagation()}>
+                    <td>
                       {/* Todas as ações no menu "⋮". Fazer/Liberar/Concluir seguem as MESMAS regras
                           de antes: ninguém fazendo → Fazer; eu fazendo (ou outro fazendo e eu admin)
                           → Liberar; Concluir em qualquer um desses três casos. */}
