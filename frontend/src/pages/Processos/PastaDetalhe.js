@@ -27,6 +27,7 @@ import ModalConfirmar from '../../components/ui/ModalConfirmar';
 import TempoFazendo from '../../components/TempoFazendo';
 import NumeroProcessoCopiavel from '../../components/NumeroProcessoCopiavel';
 import MenuAcoes from '../../components/MenuAcoes';
+import CampoPesquisa from '../../components/ui/CampoPesquisa';
 import useComunicadoPericia from '../../components/ComunicadoPericia';
 
 const STATUS_COR_PRAZO = { agendado:'badge-azul', pendente:'badge-laranja', atrasado:'badge-vermelho', concluido:'badge-verde', cancelado:'badge-cinza' };
@@ -148,6 +149,8 @@ export default function PastaDetalhe() {
   const [avisoAndamentos, setAvisoAndamentos] = useState(''); // faixa amigável (falha do DataJud)
   const [statusDataJud, setStatusDataJud]     = useState(''); // linha fixa: resultado da última consulta
   const [soEscritorio, setSoEscritorio]       = useState(false); // filtro: esconde os andamentos baixados do DataJud
+  const [buscaAndamentos, setBuscaAndamentos] = useState('');
+  const [paginaAndamentos, setPaginaAndamentos] = useState(1);
   const [atualizandoDataJud, setAtualizandoDataJud] = useState(false); // faixa "Atualizando DataJud…" (a consulta roda em segundo plano)
   const consultaAbortRef = useRef(null);   // cancela a consulta ao DataJud quando a pessoa sai do processo, troca de aba ou de processo
   const listaAndamentosSeqRef = useRef(0); // só vale a resposta da última listagem pedida
@@ -829,7 +832,19 @@ export default function PastaDetalhe() {
 
   // "Mostrar somente do escritório" esconde os andamentos baixados do DataJud (fonte='datajud'),
   // deixando só os registrados por usuários (manuais + os gerados ao concluir um prazo).
-  const andamentosExibidos = soEscritorio ? andamentos.filter(a => a.fonte !== 'datajud') : andamentos;
+  const andamentosSoEscritorio = soEscritorio ? andamentos.filter(a => a.fonte !== 'datajud') : andamentos;
+  // Pesquisa é só local (os andamentos já vêm todos carregados de uma vez, sem paginação no servidor).
+  const termoAndamentos = buscaAndamentos.trim().toLowerCase();
+  const andamentosExibidos = termoAndamentos
+    ? andamentosSoEscritorio.filter(a =>
+        (a.descricao || '').toLowerCase().includes(termoAndamentos) ||
+        (a.criado_por_nome || '').toLowerCase().includes(termoAndamentos))
+    : andamentosSoEscritorio;
+  const ANDAMENTOS_POR_PAGINA = 30;
+  const totalPaginasAndamentos = Math.max(1, Math.ceil(andamentosExibidos.length / ANDAMENTOS_POR_PAGINA));
+  const paginaAndamentosValida = Math.min(paginaAndamentos, totalPaginasAndamentos);
+  const andamentosPagina = andamentosExibidos.slice(
+    (paginaAndamentosValida - 1) * ANDAMENTOS_POR_PAGINA, paginaAndamentosValida * ANDAMENTOS_POR_PAGINA);
 
   return (
     <div>
@@ -1095,9 +1110,11 @@ export default function PastaDetalhe() {
                 Atualizar DataJud
               </button>
               <label style={{ display:'flex', alignItems:'center', gap:'6px', cursor:'pointer', userSelect:'none', fontSize:'13px', color:'#555' }}>
-                <input type="checkbox" checked={soEscritorio} onChange={e => setSoEscritorio(e.target.checked)} />
+                <input type="checkbox" checked={soEscritorio} onChange={e => { setSoEscritorio(e.target.checked); setPaginaAndamentos(1); }} />
                 Mostrar somente do escritório
               </label>
+              <CampoPesquisa valor={buscaAndamentos} placeholder="Descrição, quem registrou..."
+                onChange={v => { setBuscaAndamentos(v); setPaginaAndamentos(1); }} />
             </div>
             {atualizandoDataJud && (
               <div role="status" style={{ fontSize:'13px', color:'#1e3a8a', marginBottom:'10px', display:'flex', alignItems:'center', gap:'8px' }}>
@@ -1128,7 +1145,7 @@ export default function PastaDetalhe() {
                   </tr>
                 </thead>
                 <tbody>
-                  {andamentosExibidos.map(a => (
+                  {andamentosPagina.map(a => (
                     <tr key={a.id} style={{ background: a.fonte === 'datajud' ? '#f8fafc' : '#eff6ff' }}>
                       <td style={{ whiteSpace: 'nowrap' }}>{formatarData(a.data)}</td>
                       <td style={{ maxWidth: '400px' }}>{a.descricao}</td>
@@ -1163,12 +1180,23 @@ export default function PastaDetalhe() {
               )}
               {podeVerAndamentos && andamentosExibidos.length === 0 && (
                 <p className="lista-vazia">
-                  {soEscritorio && andamentos.length > 0
-                    ? 'Nenhum andamento do escritório registrado'
-                    : 'Nenhum andamento registrado'}
+                  {termoAndamentos
+                    ? 'Nenhum andamento encontrado para essa pesquisa'
+                    : soEscritorio && andamentos.length > 0
+                      ? 'Nenhum andamento do escritório registrado'
+                      : 'Nenhum andamento registrado'}
                 </p>
               )}
             </div>
+            {totalPaginasAndamentos > 1 && (
+              <div style={{ display:'flex', gap:'8px', marginTop:'16px', justifyContent:'center' }}>
+                <button className="btn btn-outline" disabled={paginaAndamentosValida === 1}
+                  onClick={() => setPaginaAndamentos(p => Math.max(1, p - 1))}>← Anterior</button>
+                <span style={{ padding:'8px 12px', fontSize:'13px' }}>Página {paginaAndamentosValida} de {totalPaginasAndamentos}</span>
+                <button className="btn btn-outline" disabled={paginaAndamentosValida === totalPaginasAndamentos}
+                  onClick={() => setPaginaAndamentos(p => Math.min(totalPaginasAndamentos, p + 1))}>Próxima →</button>
+              </div>
+            )}
           </div>
         )}
 
