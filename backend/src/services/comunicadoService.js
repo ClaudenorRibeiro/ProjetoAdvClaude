@@ -239,7 +239,7 @@ async function enviarEmailPeritoPericia(periciaId, modeloId, usuarioId) {
 
   const assunto = preencherModeloPerito(modelo.assunto, valores);
   const corpo = preencherModeloPerito(modelo.corpo, valores).replace(/\n/g, '<br>');
-  const html = `<div style="font-family:Arial,sans-serif;color:#333;line-height:1.5">${corpo}</div>`;
+  const html = `<div style="font-family:Arial,sans-serif;font-size:15px;color:#333;line-height:1.5">${corpo}</div>`;
   let enviado = false, erroMsg = null;
   try { await enviarEmail({ para: pericia.perito_email, assunto, html, destinatarioNome: pericia.perito_nome, mensagem: modelo.corpo }); enviado = true; }
   catch (err) { erroMsg = err.message; }
