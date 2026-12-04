@@ -868,7 +868,7 @@ CREATE TABLE `conta_corrente` (
   `tipo` varchar(10) NOT NULL,
   `valor` decimal(15,2) NOT NULL,
   `origem` varchar(20) NOT NULL DEFAULT 'manual',
-  `parceria_id` int DEFAULT NULL COMMENT 'so quando origem = rep_parceiro ou rep_multa_parceiro: qual parceiro (acordo_parcela_parceria.id ou acordo_parcela_multa_parceria.id, conforme a origem) -- necessario pois agora pode haver mais de um parceiro na mesma parcela/multa. Sem FK declarada: referencia polimorfica, igual outros casos do sistema.',
+  `parceria_id` int DEFAULT NULL COMMENT 'so quando origem = rep_parceiro ou multa_rep_par: qual parceiro (acordo_parcela_parceria.id ou acordo_parcela_multa_parceria.id, conforme a origem) -- necessario pois agora pode haver mais de um parceiro na mesma parcela/multa. Sem FK declarada: referencia polimorfica, igual outros casos do sistema.',
   `usuario_id` int NOT NULL,
   `conta_financeira_id` int DEFAULT NULL,
   `criado_em` datetime DEFAULT CURRENT_TIMESTAMP,

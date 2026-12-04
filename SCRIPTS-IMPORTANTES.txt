@@ -37,6 +37,10 @@ PARA RODAR NO HEIDISQL (banco)
   sql_acordo_reu_para_heidi.sql                 IMPORTANTE  Réus do acordo/alvara/avulso (04/12/2026): cria a tabela acordo_reu (quais réus do processo fazem parte de cada
                                                             acordo, só informativo). Nao depende de versao numerada; pode rodar em qualquer banco do sistema. Repetivel; recusa
                                                             banco sem a tabela acordo. Termina com PRONTO.
+  sql_acordo_multiplos_parceiros_para_heidi.sql IMPORTANTE  Multiplos parceiros por parcela/multa (04/12/2026): cria acordo_parcela_parceria e acordo_parcela_multa_parceria,
+                                                            a coluna conta_corrente.parceria_id, MIGRA o parceiro unico que ja existia em cada parcela/multa para a tabela nova e
+                                                            so entao remove as colunas antigas (parceria_*/repasse_parceiro_*) de acordo_parcela e acordo_parcela_multa. Nao
+                                                            depende de versao numerada; pode rodar em qualquer banco com a tabela acordo_parcela. Repetivel. Termina com PRONTO.
   sql_vigilancias_para_heidi.sql                IMPORTANTE  Vigilancia do processo (05/11/2026): cria as tabelas vigilancia_tipo, vigilancia e vigilancia_usuario (lembrete sem data
                                                             que fica de olho num processo, ex.: Recurso adesivo) e ja grava o tipo "Recurso adesivo". Nao depende de versao numerada;
                                                             pode rodar em qualquer banco do sistema. Repetivel; recusa banco sem tblproc/usuarios/logs_auditoria. Termina com PRONTO.
