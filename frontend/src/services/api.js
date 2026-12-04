@@ -363,6 +363,7 @@ export const financeiroAPI = {
   // Baixa
   pagarParcela:    (id, dados) => api.put(`/financeiro/parcela/${id}/pagar`, dados),
   desfazerParcela: (id) => api.put(`/financeiro/parcela/${id}/desfazer`),
+  quitarAcordo:    (id, dados) => api.put(`/financeiro/acordo/${id}/quitar-tudo`, dados),
   // Multa por atraso da parcela
   lancarMulta:          (id, dados) => api.post(`/financeiro/parcela/${id}/multa`, dados),
   editarMulta:          (id, dados) => api.put(`/financeiro/parcela/${id}/multa`, dados),

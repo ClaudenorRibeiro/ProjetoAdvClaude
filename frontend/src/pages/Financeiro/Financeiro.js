@@ -1150,6 +1150,7 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
   const [multaEditando, setMultaEditando] = useState(null); // parcela lançando/editando a multa
   const [recebendoMulta, setRecebendoMulta] = useState(null); // parcela aguardando a data do recebimento da multa
   const [confirmar, setConfirmar] = useState(null); // confirmação genérica (ex.: remover multa)
+  const [quitandoTudo, setQuitandoTudo] = useState(null); // parcelas pendentes aguardando a janela "Quitar tudo"
   const cancelado = acordo.status === 'cancelado';
   const tipoLabel = rotuloTipoAcordo(acordo.tipo);
   const semHonorario = acordo.tipo === 'avulso';   // recebimento avulso: todo o valor é do escritório (sem honorário, líquido nem multa)
@@ -1177,6 +1178,23 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
       catch { toast.error('Erro ao carregar parcelas'); }
     }
     setAberto(a => !a);
+  }
+
+  // "Quitar tudo": busca as parcelas pendentes de novo (dados completos, inclusive parceria) e abre a janela.
+  async function abrirQuitarTudo() {
+    try {
+      const { data } = await financeiroAPI.buscarAcordo(acordo.id);
+      if (!data.ok) return toast.error('Erro ao carregar parcelas');
+      const pendentes = data.dados.parcelas.filter(p => p.status === 'pendente');
+      if (!pendentes.length) return toast.info('Não há parcelas pendentes para quitar.');
+      setQuitandoTudo(pendentes);
+    } catch { toast.error('Erro ao carregar parcelas'); }
+  }
+  async function confirmarQuitarTudo(payload) {
+    try {
+      await financeiroAPI.quitarAcordo(acordo.id, payload);
+      toast.success('Acordo quitado'); setQuitandoTudo(null); setParcelas(null); setAberto(false); onMudou();
+    } catch (err) { toast.error(err.response?.data?.mensagem || 'Erro ao quitar o acordo'); }
   }
 
   // Registra o recebimento do réu (data + forma de pagamento + identificação no extrato).
@@ -1292,6 +1310,9 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
         )}
         <div style={{ marginLeft: 'auto', display: 'flex', gap: '6px' }}>
           {/* Acordo cancelado vira registro permanente: sem Editar/Excluir/Cancelar */}
+          {!cancelado && podeAlterar && podeRepassar && acordo.parcelas_pagas < acordo.total_parcelas_real && (
+            <button className="btn btn-primary" style={{ fontSize: '11px', padding: '3px 8px' }} onClick={abrirQuitarTudo}>Quitar tudo</button>
+          )}
           {!cancelado && podeAlterar && <button className="btn btn-outline" style={{ fontSize: '11px', padding: '3px 8px' }} onClick={onEditar}>Editar</button>}
           {!cancelado && podeAlterar && (
             <button className="btn btn-outline" style={{ fontSize: '11px', padding: '3px 8px', color: '#b45309', borderColor: '#d97706' }}
@@ -1480,6 +1501,11 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
         </div>
       )}
 
+      {quitandoTudo && (
+        <ModalQuitarAcordo parcelasPendentes={quitandoTudo}
+          onCancelar={() => setQuitandoTudo(null)}
+          onConfirmar={confirmarQuitarTudo} />
+      )}
       {/* Pergunta a data do recebimento antes de dar a baixa (default hoje) */}
       {recebendo && (
         <ModalReceberParcela parcela={recebendo} contaPadrao={acordo.conta_financeira_id}
@@ -1767,6 +1793,153 @@ function ModalReceberParcela({ parcela, onCancelar, onConfirmar, titulo, valorEx
           <button className="btn btn-secondary" onClick={onCancelar}>Cancelar</button>
           <button className="btn btn-primary" onClick={confirmar} disabled={salvando}>
             {salvando ? 'Salvando...' : 'Confirmar recebimento'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
+// MODAL: "Quitar tudo" — recebe de uma vez TODAS as parcelas pendentes do acordo (ex.: o réu
+// antecipa o que falta) e já repassa ao cliente (conta já configurada) e a cada parceiro
+// diferente envolvido (conta escolhida aqui). Multa fica de fora — continua manual.
+// ============================================================
+function ModalQuitarAcordo({ parcelasPendentes, onCancelar, onConfirmar }) {
+  const [data, setData] = useState(hojeLocal());
+  const [formaId, setFormaId] = useState('');
+  const [formas, setFormas] = useState([]);
+  const [contasEscritorio, setContasEscritorio] = useState([]);
+  const [contaEscritorioId, setContaEscritorioId] = useState('');
+  const [salvando, setSalvando] = useState(false);
+  // Um bloco por PARCEIRO DIFERENTE envolvido nas parcelas pendentes (não por parcela).
+  const parceiros = [];
+  const vistos = new Set();
+  for (const p of parcelasPendentes) {
+    if (p.parceria_pessoa_id && Number(p.parceria_valor) > 0) {
+      const chave = `${p.parceria_pessoa_tipo}:${p.parceria_pessoa_id}`;
+      if (!vistos.has(chave)) { vistos.add(chave); parceiros.push({ chave, tipo: p.parceria_pessoa_tipo, pessoa_id: p.parceria_pessoa_id, nome: p.parceria_nome || 'Parceiro' }); }
+    }
+  }
+  // destinos[chave] = { tipoDestino: 'bancaria'|'em_maos', contaId, contas: [...] }
+  const [destinos, setDestinos] = useState({});
+  const totalBruto = parcelasPendentes.reduce((s, p) => s + (Number(p.valor_bruto) || 0), 0);
+
+  useEffect(() => {
+    financeiroAPI.formasPagamento().then(({ data }) => { if (data.ok) setFormas(data.dados); })
+      .catch(() => toast.error('Erro ao carregar formas de pagamento'));
+    financeiroAPI.contasEscritorio().then(({ data }) => {
+      if (data.ok) { setContasEscritorio(data.dados); setContaEscritorioId(atual => atual || contaEscritorioPadrao(data.dados)); }
+    }).catch(() => toast.error('Erro ao carregar contas do escritório'));
+  }, []);
+  // Carrega as contas de cada parceiro e já sugere a principal (ou "em mãos", sem conta).
+  useEffect(() => {
+    parceiros.forEach(pz => {
+      financeiroAPI.contasBeneficiario(pz.tipo, pz.pessoa_id).then(({ data }) => {
+        if (!data.ok) return;
+        const sugerido = destinoSugerido(data.dados, '');
+        setDestinos(d => (d[pz.chave] ? d : { ...d, [pz.chave]: { tipoDestino: sugerido.tipo, contaId: sugerido.contaId ? String(sugerido.contaId) : '', contas: data.dados } }));
+      }).catch(() => toast.error(`Erro ao carregar contas de ${pz.nome}`));
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const contaRecebimento = contasEscritorio.find(c => Number(c.id) === Number(contaEscritorioId));
+  const formasCompativeis = formas.filter(f => !contaRecebimento || f.uso_permitido === 'ambos' || f.uso_permitido === (contaRecebimento.tipo === 'especie' ? 'especie' : 'financeira'));
+  useEffect(() => {
+    if (contaRecebimento && !formaId) { const unica = formaUnica(formasCompativeis); if (unica) setFormaId(String(unica)); }
+  }, [formas, contaEscritorioId, formaId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  function setDestinoParceiro(chave, campo, valor) {
+    setDestinos(d => ({ ...d, [chave]: { ...d[chave], [campo]: valor } }));
+  }
+
+  async function confirmar() {
+    if (!data) return toast.error('Informe a data do recebimento');
+    if (!contaEscritorioId) return toast.error('Informe a conta ou caixa de recebimento');
+    if (!formaId) return toast.error('Informe a forma de pagamento');
+    for (const pz of parceiros) {
+      const d = destinos[pz.chave];
+      if (!d) return toast.error(`Aguarde carregar as contas de ${pz.nome}`);
+      if (d.tipoDestino === 'bancaria' && !d.contaId) return toast.error(`Selecione a conta bancária de ${pz.nome} (ou "Em mãos")`);
+    }
+    setSalvando(true);
+    try {
+      await onConfirmar({
+        recebido_em: data, recebimento_forma_id: parseInt(formaId, 10), recebimento_conta_financeira_id: Number(contaEscritorioId),
+        parceiros: parceiros.map(pz => ({
+          tipo: pz.tipo, pessoa_id: pz.pessoa_id,
+          destino_tipo: destinos[pz.chave].tipoDestino,
+          conta_bancaria_id: destinos[pz.chave].tipoDestino === 'bancaria' ? Number(destinos[pz.chave].contaId) : null,
+        })),
+      });
+    } finally { setSalvando(false); }
+  }
+
+  return (
+    <div className="modal-overlay" style={{ zIndex: 1100 }}>
+      <div className="modal-box" style={{ maxWidth: '460px' }}>
+        <div className="modal-header">
+          <h3>Quitar tudo</h3>
+          <button className="modal-fechar" onClick={onCancelar}>✕</button>
+        </div>
+        <div className="modal-body">
+          <p style={{ color: '#5b6472', fontSize: 13 }}>
+            Vai dar baixa em <strong>{parcelasPendentes.length}</strong> parcela(s) pendente(s), total <strong>{formatarMoeda(totalBruto)}</strong>,
+            e já repassar ao cliente e a cada parceiro envolvido. A multa por atraso (se houver) não entra aqui.
+          </p>
+          <div className="form-group">
+            <label className="form-label">Data do recebimento *</label>
+            <input aria-label="Data do recebimento" type="date" className="form-control" value={data}
+              onChange={e => setData(e.target.value)} autoFocus />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Conta ou caixa de recebimento *</label>
+            <select aria-label="Conta ou caixa de recebimento" className="form-control" value={contaEscritorioId} onChange={e => { setContaEscritorioId(e.target.value); setFormaId(''); }}>
+              <option value="">Selecione a conta ou caixa...</option>
+              {contasEscritorio.map(c => <option key={c.id} value={c.id}>{c.instituicao_nome ? `${c.instituicao_nome} — ${c.nome}` : c.nome}</option>)}
+            </select>
+          </div>
+          <div className="form-group">
+            <label className="form-label">Forma de pagamento *</label>
+            <select aria-label="Forma de pagamento" className="form-control" value={formaId} onChange={e => setFormaId(e.target.value)}>
+              <option value="">Selecione...</option>
+              {formasCompativeis.map(f => <option key={f.id} value={f.id}>{f.nome}</option>)}
+            </select>
+          </div>
+          {parceiros.map(pz => {
+            const d = destinos[pz.chave];
+            return (
+              <div key={pz.chave} style={{ border: '1px solid #e5e7eb', borderRadius: 8, padding: 10, marginTop: 10 }}>
+                <strong style={{ fontSize: 13 }}>Repasse ao parceiro — {pz.nome}</strong>
+                <div className="grid-2" style={{ gap: 8, marginTop: 6 }}>
+                  <div className="form-group">
+                    <label className="form-label">Destino *</label>
+                    <select aria-label={`Destino do repasse de ${pz.nome}`} className="form-control" value={d?.tipoDestino || 'bancaria'}
+                      onChange={e => setDestinoParceiro(pz.chave, 'tipoDestino', e.target.value)}>
+                      <option value="bancaria">Conta bancária</option>
+                      <option value="em_maos">Dinheiro em espécie — em mãos</option>
+                    </select>
+                  </div>
+                  {d?.tipoDestino !== 'em_maos' && (
+                    <div className="form-group">
+                      <label className="form-label">Conta *</label>
+                      <select aria-label={`Conta de ${pz.nome}`} className="form-control" value={d?.contaId || ''}
+                        onChange={e => setDestinoParceiro(pz.chave, 'contaId', e.target.value)}>
+                        <option value="">Selecione...</option>
+                        {(d?.contas || []).map(c => <option key={c.id} value={c.id}>{c.instituicao_nome} — {formatarContaBancaria(c, { titular: true })}</option>)}
+                      </select>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <div className="modal-footer">
+          <button className="btn btn-secondary" onClick={onCancelar}>Cancelar</button>
+          <button className="btn btn-primary" onClick={confirmar} disabled={salvando}>
+            {salvando ? 'Quitando...' : 'Quitar tudo'}
           </button>
         </div>
       </div>

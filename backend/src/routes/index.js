@@ -318,6 +318,7 @@ router.delete('/financeiro/acordo/:id',                    autenticar, verificar
 router.put('/financeiro/acordo/:id/cancelar',              autenticar, verificarPermissao('financeiro','alterar'),    financeiroCtrl.cancelarAcordo);
 // Baixa (recebimento de parcela)
 router.put('/financeiro/parcela/:id/pagar',                autenticar, verificarPermissao('financeiro','alterar'),    financeiroCtrl.pagarParcela);
+router.put('/financeiro/acordo/:id/quitar-tudo',           autenticar, verificarPermissao('financeiro','alterar'), verificarPermissao('financeiro','repasses','alterar'), financeiroCtrl.quitarAcordo);
 router.put('/financeiro/parcela/:id/desfazer',             autenticar, verificarPermissao('financeiro','alterar'),    financeiroCtrl.desfazerPagamento);
 // Multa por atraso da parcela (lançar/editar/remover/receber/desfazer + repasse dela)
 router.post('/financeiro/parcela/:id/multa',               autenticar, verificarPermissao('financeiro','cadastrar'),  financeiroCtrl.lancarMulta);
