@@ -275,7 +275,7 @@ test('@critical Financeiro: abas, janelas, validações, recebimento, multa, rep
   await rep2.getByLabel('Forma do repasse').selectOption({ label: 'Dinheiro E2E' });
   await rep2.getByRole('button', { name: 'Confirmar repasse' }).click();
   await aguardarTelaPronta(page);
-  expect((await noBanco("SELECT COUNT(*) AS n FROM acordo_parcela WHERE repasse_parceiro_em IS NOT NULL"))[0].n).toBe(1);
+  expect((await noBanco("SELECT COUNT(*) AS n FROM acordo_parcela_parceria WHERE repasse_em IS NOT NULL"))[0].n).toBe(1);
 
   await abrirMenuAcoes(page, pend('cliente', 'parc 2/2'));
   await page.getByRole('button', { name: /Repassar/ }).click();
@@ -323,7 +323,7 @@ test('@critical Financeiro: abas, janelas, validações, recebimento, multa, rep
   await rep2.getByLabel('Forma do repasse').selectOption({ label: 'Pix E2E' });
   await rep2.getByRole('button', { name: 'Confirmar repasse' }).click();
   await aguardarTelaPronta(page);
-  expect((await noBanco("SELECT COUNT(*) AS n FROM acordo_parcela WHERE repasse_parceiro_em IS NOT NULL"))[0].n).toBe(2);
+  expect((await noBanco("SELECT COUNT(*) AS n FROM acordo_parcela_parceria WHERE repasse_em IS NOT NULL"))[0].n).toBe(2);
   await page.getByRole('button', { name: /^Concluídos/ }).click();
   await expect(page.locator('tbody tr')).toHaveCount(4);                                          // 2 parcelas × (cliente + parceiro)
   await semViolacoes(page, 'Repasses concluídos (4 linhas)');
@@ -344,7 +344,7 @@ test('@critical Financeiro: abas, janelas, validações, recebimento, multa, rep
     await aguardarTelaPronta(page);
   }
   await expect(page.locator('tbody tr').filter({ hasText: 'parc 1/2' })).toHaveCount(0);
-  expect((await noBanco("SELECT COUNT(*) AS n FROM acordo_parcela WHERE repasse_cliente_em IS NOT NULL OR repasse_parceiro_em IS NOT NULL"))[0].n).toBe(1);   // só a parcela 2 segue repassada
+  expect((await noBanco("SELECT COUNT(*) AS n FROM acordo_parcela WHERE repasse_cliente_em IS NOT NULL OR id IN (SELECT parcela_id FROM acordo_parcela_parceria WHERE repasse_em IS NOT NULL)"))[0].n).toBe(1);   // só a parcela 2 segue repassada
   await page.getByRole('button', { name: 'Por processo' }).click(); await aguardarTelaPronta(page);
   await abrirProcesso(page);
   await abrirParcelas(page);

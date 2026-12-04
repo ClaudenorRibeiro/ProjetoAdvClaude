@@ -195,8 +195,8 @@ test('acordo/alvará: criar grava descrição aparada e tipo; entradas inválida
     ['observação 301', { parcelas: [parcela({ observacao: 'o'.repeat(301) })] }], ['observação número', { parcelas: [parcela({ observacao: 5 })] }],
     ['honorário 150%', { parcelas: [parcela({ honor_percentual: 150 })] }], ['honorário 1000%', { parcelas: [parcela({ honor_percentual: 1000 })] }], ['honorário texto', { parcelas: [parcela({ honor_percentual: 'abc' })] }],
     ['multa 1000%', { parcelas: [parcela({ multa_percentual: 1000 })] }], ['multa negativa', { parcelas: [parcela({ multa_percentual: -1 })] }],
-    ['parceiro inexistente', { parcelas: [parcela({ parceria_pessoa_tipo: 'fisica', parceria_pessoa_id: 999999, parceria_tipo: 'percent', parceria_percentual: 10 })] }],
-    ['tipo de pessoa da parceria inválido', { parcelas: [parcela({ parceria_pessoa_tipo: 'outra', parceria_pessoa_id: F.parceiro, parceria_tipo: 'percent', parceria_percentual: 10 })] }],
+    ['parceiro inexistente', { parcelas: [parcela({ parcerias: [{ pessoa_tipo: 'fisica', pessoa_id: 999999, tipo: 'percent', percentual: 10 }] })] }],
+    ['tipo de pessoa da parceria inválido', { parcelas: [parcela({ parcerias: [{ pessoa_tipo: 'outra', pessoa_id: F.parceiro, tipo: 'percent', percentual: 10 }] })] }],
     ['1000 parcelas', { valor_total: 1000, parcelas: Array.from({ length: 1000 }, (_, i) => parcela({ numero: i + 1, valor_bruto: 1 })) }],
   ];
   for (const [rotulo, extra] of casos) {

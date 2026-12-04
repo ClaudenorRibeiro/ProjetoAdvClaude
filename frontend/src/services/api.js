@@ -371,7 +371,7 @@ export const financeiroAPI = {
   receberMulta:         (id, dados) => api.put(`/financeiro/parcela/${id}/multa/receber`, dados),
   desfazerMulta:        (id) => api.put(`/financeiro/parcela/${id}/multa/desfazer`),
   registrarRepasseMulta:(id, dados) => api.put(`/financeiro/parcela/${id}/multa/repasse`, dados),
-  desfazerRepasseMulta: (id, tipo) => api.put(`/financeiro/parcela/${id}/multa/repasse/desfazer`, { tipo }),
+  desfazerRepasseMulta: (id, dados) => api.put(`/financeiro/parcela/${id}/multa/repasse/desfazer`, dados),
   // Histórico da parcela
   historicoParcela: (id) => api.get(`/financeiro/parcela/${id}/historico`),
   // Histórico do lançamento da conta corrente
@@ -385,7 +385,7 @@ export const financeiroAPI = {
   consultaFinanceiro: (params) => api.get('/financeiro/consulta', { params }),
   exportarConsulta:   (params) => api.get('/financeiro/consulta/exportar', { params, responseType: 'blob', timeout: 120000 }),
   registrarRepasse:   (id, dados) => api.put(`/financeiro/parcela/${id}/repasse`, dados),
-  desfazerRepasse:    (id, tipo) => api.put(`/financeiro/parcela/${id}/repasse/desfazer`, { tipo }),
+  desfazerRepasse:    (id, dados) => api.put(`/financeiro/parcela/${id}/repasse/desfazer`, dados),
   // Formas de pagamento (cadastro no Controle + select do recebimento/repasse)
   formasPagamento:        () => api.get('/financeiro/formas-pagamento'),
   criarFormaPagamento:    (dados) => api.post('/financeiro/formas-pagamento', dados),

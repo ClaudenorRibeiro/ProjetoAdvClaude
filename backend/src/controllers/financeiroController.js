@@ -976,7 +976,8 @@ async function buscarParcerias(tabela, coluna, ids) {
               WHEN 'juridica' THEN (SELECT pj.razao_social FROM pessoas_juridicas pj WHERE pj.id = t.pessoa_id)
               ELSE NULL
             END AS nome,
-            (SELECT fp.nome FROM forma_pagamento fp WHERE fp.id = t.repasse_forma_id) AS repasse_forma_nome
+            (SELECT fp.nome FROM forma_pagamento fp WHERE fp.id = t.repasse_forma_id) AS repasse_forma_nome,
+            (SELECT u.nome FROM usuarios u WHERE u.id = t.repasse_por) AS repasse_por_nome
        FROM ${tabela} t WHERE t.${coluna} IN (${ph}) ORDER BY t.id ASC`,
     ids
   );

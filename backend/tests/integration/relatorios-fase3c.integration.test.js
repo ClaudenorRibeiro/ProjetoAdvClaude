@@ -41,12 +41,14 @@ test.before(async () => {
   // Acordo 1 (3 parcelas), Alvará 1 cancelado, Acordo 2 com parcela vencida
   await sql(`INSERT INTO acordo (id, processo_id, tipo, valor_total, qtd_parcelas, data_primeira, status, criado_por) VALUES
     (1, 1, 'acordo', 300.50, 3, '2026-01-10', 'ativo', 1), (2, 1, 'alvara', 50, 1, '2026-01-20', 'cancelado', 1), (3, 1, 'acordo', 200, 1, '2020-01-01', 'ativo', 1)`);
-  await sql(`INSERT INTO acordo_parcela (id, acordo_id, numero, vencimento, valor_bruto, honor_tipo, honor_valor, valor_liquido, parceria_pessoa_tipo, parceria_pessoa_id, parceria_valor, status, recebido_em, recebimento_forma_id, recebimento_conta_financeira_id, repasse_cliente_em) VALUES
-    (1, 1, 1, '2026-01-10', 100.00, 'percent', 30.00, 70.00, NULL, NULL, NULL, 'pago', '2026-01-12', 1, 1, '2026-01-15'),
-    (2, 1, 2, '2026-02-10', 100.00, 'percent', 30.00, 70.00, 'fisica', 1, 10.00, 'pago', '2026-02-11', 1, 1, NULL),
-    (3, 1, 3, '2999-03-10', 100.50, 'percent', 30.15, 70.35, NULL, NULL, NULL, 'pendente', NULL, NULL, NULL, NULL),
-    (4, 2, 1, '2026-01-20', 50.00, 'percent', 0.00, 50.00, NULL, NULL, NULL, 'cancelada', NULL, NULL, NULL, NULL),
-    (5, 3, 1, '2020-01-01', 200.00, 'percent', 60.00, 140.00, NULL, NULL, NULL, 'pendente', NULL, NULL, NULL, NULL)`);
+  await sql(`INSERT INTO acordo_parcela (id, acordo_id, numero, vencimento, valor_bruto, honor_tipo, honor_valor, valor_liquido, status, recebido_em, recebimento_forma_id, recebimento_conta_financeira_id, repasse_cliente_em) VALUES
+    (1, 1, 1, '2026-01-10', 100.00, 'percent', 30.00, 70.00, 'pago', '2026-01-12', 1, 1, '2026-01-15'),
+    (2, 1, 2, '2026-02-10', 100.00, 'percent', 30.00, 70.00, 'pago', '2026-02-11', 1, 1, NULL),
+    (3, 1, 3, '2999-03-10', 100.50, 'percent', 30.15, 70.35, 'pendente', NULL, NULL, NULL, NULL),
+    (4, 2, 1, '2026-01-20', 50.00, 'percent', 0.00, 50.00, 'cancelada', NULL, NULL, NULL, NULL),
+    (5, 3, 1, '2020-01-01', 200.00, 'percent', 60.00, 140.00, 'pendente', NULL, NULL, NULL, NULL)`);
+  // Parceiro único da parcela 2 (agora mora em acordo_parcela_parceria — pode haver mais de um).
+  await sql(`INSERT INTO acordo_parcela_parceria (parcela_id, pessoa_tipo, pessoa_id, tipo, valor) VALUES (2, 'fisica', 1, 'fixo', 10.00)`);
   await sql(`INSERT INTO conta_corrente (processo_id, parcela_id, data, descricao, tipo, valor, origem, usuario_id, conta_financeira_id) VALUES
     (1, NULL, '2026-01-05', 'Adiantamento', 'entrada', 150.00, 'manual', 1, NULL),
     (1, 1, '2026-01-12', 'Recebimento parc 1', 'entrada', 100.00, 'recebimento', 1, 1),

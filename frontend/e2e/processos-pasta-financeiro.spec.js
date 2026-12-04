@@ -515,7 +515,8 @@ async function prepararRepasse({ comParceiro = false } = {}) {
   const cliente = await achaOuCria("SELECT id FROM pessoas_fisicas WHERE nome = 'Cliente Repasse C8'", `INSERT INTO pessoas_fisicas (nome, cpf) VALUES ('Cliente Repasse C8', '${cpfUnico(1)}')`);
   const parceiro = await achaOuCria("SELECT id FROM pessoas_fisicas WHERE nome = 'Parceiro Repasse C8'", `INSERT INTO pessoas_fisicas (nome, cpf) VALUES ('Parceiro Repasse C8', '${cpfUnico(2)}')`);
   await noBanco("UPDATE acordo_parcela SET status = 'pago', recebido_em = '2099-03-15', repasse_cliente_tipo = 'fisica', repasse_cliente_pessoa_id = ? WHERE id = ?", [cliente, d.pa1]);
-  if (comParceiro) await noBanco("UPDATE acordo_parcela SET parceria_pessoa_tipo = 'fisica', parceria_pessoa_id = ?, parceria_tipo = 'valor', parceria_valor = 100 WHERE id = ?", [parceiro, d.pa1]);
+  if (comParceiro) await noBanco("DELETE FROM acordo_parcela_parceria WHERE parcela_id = ?", [d.pa1]);
+  if (comParceiro) await noBanco("INSERT INTO acordo_parcela_parceria (parcela_id, pessoa_tipo, pessoa_id, tipo, valor) VALUES (?, 'fisica', ?, 'fixo', 100)", [d.pa1, parceiro]);
   return { caixa, forma, cliente, parceiro };
 }
 const parcelaRecebida = (page) => linha(page, 'Recebida').first();
@@ -598,7 +599,8 @@ test('@critical Repassar pelo menu da parcela: com cliente E parceiro pendentes 
   await page.getByRole('button', { name: /^\S*\s*Repassar/ }).first().hover();
   await page.getByRole('button', { name: /Repassar ao cliente/ }).click();
   await expect(janela(page, 'Repassar ao cliente')).toBeVisible();
-  expect((await noBanco('SELECT repasse_cliente_em, repasse_parceiro_em FROM acordo_parcela WHERE id = ?', [d.pa1]))[0]).toEqual({ repasse_cliente_em: null, repasse_parceiro_em: null });
+  expect((await noBanco('SELECT repasse_cliente_em FROM acordo_parcela WHERE id = ?', [d.pa1]))[0]).toEqual({ repasse_cliente_em: null });
+  expect((await noBanco('SELECT COUNT(*) AS n FROM acordo_parcela_parceria WHERE parcela_id = ? AND repasse_em IS NOT NULL', [d.pa1]))[0].n).toBe(0);
 });
 
 test('@critical Repassar pelo menu da parcela: cliente já repassado e parceiro pendente — o item diz "Repassar ao parceiro" e abre a janela do parceiro', async ({ page }) => {
@@ -734,11 +736,13 @@ test('@critical Editar acordo com parcela já recebida: a parceria do acordo val
   await expect(pm).toBeVisible();
   await pm.getByLabel('Buscar parceiro', { exact: true }).fill('Parceiro Repasse');
   await pm.getByText('Parceiro Repasse C8', { exact: true }).click();
+  await pm.getByRole('button', { name: '+ Adicionar parceiro à lista' }).click();
   await pm.getByRole('button', { name: 'Aplicar' }).click();
   await j.getByRole('button', { name: 'Salvar alterações' }).click();
   await aviso(page, 'Acordo atualizado!');
-  const ps = await noBanco('SELECT id, parceria_pessoa_id AS parceiro FROM acordo_parcela WHERE acordo_id = ? ORDER BY numero', [d.ac]);
-  expect(ps.map(p => p.parceiro)).toEqual([null, x.parceiro]);                                // a recebida não mudou; a pendente ganhou o parceiro
+  const ps = await noBanco('SELECT id FROM acordo_parcela WHERE acordo_id = ? ORDER BY numero', [d.ac]);
+  const parceirosPorParcela = await Promise.all(ps.map(p => noBanco('SELECT pessoa_id FROM acordo_parcela_parceria WHERE parcela_id = ?', [p.id])));
+  expect(parceirosPorParcela.map(lista => lista[0]?.pessoa_id ?? null)).toEqual([null, x.parceiro]);   // a recebida não mudou; a pendente ganhou o parceiro
 });
 
 // ---- Botão "Repasses" da aba Financeiro da pasta (10/10/2026): lista os repasses SÓ do processo escolhido, fechada por padrão ----

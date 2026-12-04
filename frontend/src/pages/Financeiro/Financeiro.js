@@ -33,10 +33,13 @@ function honorDaParcela(p) {
 function liquidoDaParcela(p) {
   return round2(parseMoeda(p.valor_bruto) - honorDaParcela(p));
 }
-function parceriaDaParcela(p) {
-  if (!p.parceria_pessoa_id) return null;
-  if (p.parceria_tipo === 'fixo') return parseMoeda(p.parceria_valor);
-  return round2(honorDaParcela(p) * (Number(p.parceria_percentual) || 0) / 100);
+// Soma dos valores de TODOS os parceiros da parcela (p.parcerias: [{tipo, percentual, valor}, ...]).
+function somaParceriasParcela(p) {
+  const honor = honorDaParcela(p);
+  return round2((p.parcerias || []).reduce((soma, pp) => {
+    const v = pp.tipo === 'fixo' ? parseMoeda(pp.valor) : round2(honor * (Number(pp.percentual) || 0) / 100);
+    return soma + v;
+  }, 0));
 }
 
 // Ajuste automático das datas das parcelas, usado ao editar uma data na mão (ModalAcordo).
@@ -424,13 +427,15 @@ export function montarPendentes(parcelas) {
     const origem = p.origem || 'parcela';
     if (Number(p.valor_liquido) > 0 && !p.repasse_cliente_em)
       out.push({ key: `c${origem}${p.id}`, parcela: p, tipo: 'cliente', beneficiario: 'Cliente', valor: p.valor_liquido, origem });
-    if (p.parceria_pessoa_id && Number(p.parceria_valor) > 0 && !p.repasse_parceiro_em)
-      out.push({ key: `p${origem}${p.id}`, parcela: p, tipo: 'parceiro', beneficiario: p.parceria_nome || 'Parceiro', valor: p.parceria_valor, origem });
+    for (const pp of (p.parcerias_pendentes || []))
+      out.push({ key: `p${origem}${p.id}_${pp.id}`, parcela: p, tipo: 'parceiro', parceriaId: pp.id,
+                 pessoaTipo: pp.pessoa_tipo, pessoaId: pp.pessoa_id, beneficiario: pp.nome || 'Parceiro', valor: pp.valor, origem });
   }
   return out;
 }
 
 // Concluídos: uma linha por repasse JÁ FEITO (com data, forma e quem fez), da parcela OU da multa.
+// Pode haver mais de um parceiro por parcela/multa — cada um vira a sua própria linha.
 export function montarConcluidos(parcelas) {
   const out = [];
   for (const p of parcelas) {
@@ -439,10 +444,11 @@ export function montarConcluidos(parcelas) {
       out.push({ key: `c${origem}${p.id}`, parcela: p, tipo: 'cliente', beneficiario: 'Cliente', valor: p.valor_liquido,
                  data: p.repasse_cliente_em, forma: p.repasse_cliente_forma_nome, quem: p.repasse_cliente_por_nome,
                  observacao: p.repasse_cliente_observacao, origem });
-    if (p.repasse_parceiro_em)
-      out.push({ key: `p${origem}${p.id}`, parcela: p, tipo: 'parceiro', beneficiario: p.parceria_nome || 'Parceiro', valor: p.parceria_valor,
-                 data: p.repasse_parceiro_em, forma: p.repasse_parceiro_forma_nome, quem: p.repasse_parceiro_por_nome,
-                 observacao: p.repasse_parceiro_observacao, origem });
+    for (const pp of (p.parcerias_feitas || []))
+      out.push({ key: `p${origem}${p.id}_${pp.id}`, parcela: p, tipo: 'parceiro', parceriaId: pp.id,
+                 pessoaTipo: pp.pessoa_tipo, pessoaId: pp.pessoa_id, beneficiario: pp.nome || 'Parceiro', valor: pp.valor,
+                 data: pp.repasse_em, forma: pp.repasse_forma_nome, quem: pp.repasse_por_nome,
+                 observacao: pp.repasse_observacao, origem });
   }
   return out;
 }
@@ -471,16 +477,18 @@ export function RepassesView({ podeAlterar, onMudou, processoId, subInicial = 'p
 
   async function confirmarRepasse(dados) {
     try {
-      if (repassando.origem === 'multa') await financeiroAPI.registrarRepasseMulta(repassando.parcela.id, { tipo: repassando.tipo, ...dados });
-      else await financeiroAPI.registrarRepasse(repassando.parcela.id, { tipo: repassando.tipo, ...dados });
+      const corpo = { tipo: repassando.tipo, ...dados, ...(repassando.tipo === 'parceiro' ? { parceria_id: repassando.parceriaId } : {}) };
+      if (repassando.origem === 'multa') await financeiroAPI.registrarRepasseMulta(repassando.parcela.id, corpo);
+      else await financeiroAPI.registrarRepasse(repassando.parcela.id, corpo);
       toast.success('Repasse registrado'); setRepassando(null);
       await aposMudar();
     } catch (err) { toast.error(err.response?.data?.mensagem || 'Erro ao repassar'); }
   }
   async function desfazerRepasse(l) {
     try {
-      if (l.origem === 'multa') await financeiroAPI.desfazerRepasseMulta(l.parcela.id, l.tipo);
-      else await financeiroAPI.desfazerRepasse(l.parcela.id, l.tipo);
+      const corpo = { tipo: l.tipo, ...(l.tipo === 'parceiro' ? { parceria_id: l.parceriaId } : {}) };
+      if (l.origem === 'multa') await financeiroAPI.desfazerRepasseMulta(l.parcela.id, corpo);
+      else await financeiroAPI.desfazerRepasse(l.parcela.id, corpo);
       toast.success('Repasse desfeito');
       await aposMudar();
     }
@@ -623,8 +631,8 @@ function ModalRepasse({ linha, onCancelar, onConfirmar }) {
   const p = linha.parcela;
   // Cliente: o que a parcela já tem; sem isso, o padrão do acordo (pessoa e conta juntas). Parceiro: o da parceria.
   const padraoCliente = linha.tipo === 'cliente' ? destinoClienteDaParcela(p) : null;
-  const inicialTipo = linha.tipo === 'parceiro' ? p.parceria_pessoa_tipo : padraoCliente?.tipo;
-  const inicialPessoa = linha.tipo === 'parceiro' ? p.parceria_pessoa_id : padraoCliente?.pessoaId;
+  const inicialTipo = linha.tipo === 'parceiro' ? linha.pessoaTipo : padraoCliente?.tipo;
+  const inicialPessoa = linha.tipo === 'parceiro' ? linha.pessoaId : padraoCliente?.pessoaId;
   const [beneficiarios, setBeneficiarios] = useState([]);
   const [destinoTipo, setDestinoTipo] = useState(inicialTipo || '');
   const [destinoPessoa, setDestinoPessoa] = useState(inicialPessoa || '');
@@ -1155,11 +1163,14 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
   const tipoLabel = rotuloTipoAcordo(acordo.tipo);
   const semHonorario = acordo.tipo === 'avulso';   // recebimento avulso: todo o valor é do escritório (sem honorário, líquido nem multa)
 
+  // Cada pendência é { tipo: 'cliente' } ou { tipo: 'parceiro', parceria }  — pode haver mais de um parceiro.
   function cicloDaParcela(p) {
     if (p.status !== 'pago') return null;
     const pendencias = [];
-    if (Number(p.valor_liquido) > 0 && !p.repasse_cliente_em) pendencias.push('cliente');
-    if (p.parceria_pessoa_id && Number(p.parceria_valor) > 0 && !p.repasse_parceiro_em) pendencias.push('parceiro');
+    if (Number(p.valor_liquido) > 0 && !p.repasse_cliente_em) pendencias.push({ tipo: 'cliente' });
+    for (const pp of (p.parcerias || [])) {
+      if (Number(pp.valor) > 0 && !pp.repasse_em) pendencias.push({ tipo: 'parceiro', parceria: pp });
+    }
     return pendencias;
   }
 
@@ -1167,8 +1178,12 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
   function cicloDaMulta(m) {
     if (!m || m.status !== 'pago') return null;
     const pendencias = [];
-    if (m.repasse_cliente_habilitado && Number(m.valor_liquido) > 0 && !m.repasse_cliente_em) pendencias.push('cliente');
-    if (m.repasse_parceiro_habilitado && m.parceria_pessoa_id && Number(m.parceria_valor) > 0 && !m.repasse_parceiro_em) pendencias.push('parceiro');
+    if (m.repasse_cliente_habilitado && Number(m.valor_liquido) > 0 && !m.repasse_cliente_em) pendencias.push({ tipo: 'cliente' });
+    if (m.repasse_parceiro_habilitado) {
+      for (const pp of (m.parcerias || [])) {
+        if (pp.habilitado && Number(pp.valor) > 0 && !pp.repasse_em) pendencias.push({ tipo: 'parceiro', parceria: pp });
+      }
+    }
     return pendencias;
   }
 
@@ -1213,38 +1228,54 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
 
   // Repasse DESTA parcela direto do menu dela (a aba "Repasses pendentes" continua igual): reaproveita a mesma janela (ModalRepasse)
   // e a mesma chamada. `tipo` = 'cliente' ou 'parceiro'. A parcela do acordo não traz o processo; a janela precisa dele para listar os beneficiários.
-  function pedirRepasse(p, tipo) {
+  function pedirRepasse(p) {
     setRepassandoParcela({
-      key: `${tipo}-${p.id}`, origem: 'parcela', tipo,
-      beneficiario: tipo === 'cliente' ? 'Cliente' : (p.parceria_nome || 'Parceiro'),
-      valor: tipo === 'cliente' ? p.valor_liquido : p.parceria_valor,
+      key: `cliente-${p.id}`, origem: 'parcela', tipo: 'cliente',
+      beneficiario: 'Cliente', valor: p.valor_liquido,
       // O cliente padrão do acordo vai junto: parcela sem cliente próprio (ex.: já recebida antes de o cliente ser definido) usa o do acordo.
       parcela: { ...p, processo_id: acordo.processo_id, acordo_cliente_tipo: acordo.beneficiario_cliente_tipo,
         acordo_cliente_id: acordo.beneficiario_cliente_id, acordo_cliente_conta_id: acordo.beneficiario_cliente_conta_id },
     });
   }
-  // Repasse da MULTA desta parcela (mesma janela; os valores, a parceria e os repasses já feitos são os da multa, como na lista de Repasses).
-  function pedirRepasseMulta(p, tipo) {
+  // Repasse a UM parceiro desta parcela (pode haver vários; `pp` identifica qual).
+  function pedirRepasseParceiro(p, pp) {
+    setRepassandoParcela({
+      key: `parceiro-${pp.id}`, origem: 'parcela', tipo: 'parceiro', parceriaId: pp.id,
+      pessoaTipo: pp.pessoa_tipo, pessoaId: pp.pessoa_id,
+      beneficiario: pp.nome || 'Parceiro', valor: pp.valor,
+      parcela: { ...p, processo_id: acordo.processo_id },
+    });
+  }
+  // Repasse da MULTA desta parcela ao cliente (mesma janela; os valores já feitos são os da multa, como na lista de Repasses).
+  function pedirRepasseMulta(p) {
     const m = p.multa;
     setRepassandoParcela({
-      key: `multa-${tipo}-${p.id}`, origem: 'multa', tipo,
-      beneficiario: tipo === 'cliente' ? 'Cliente' : (m.parceria_nome || 'Parceiro'),
-      valor: tipo === 'cliente' ? m.valor_liquido : m.parceria_valor,
+      key: `multa-cliente-${p.id}`, origem: 'multa', tipo: 'cliente',
+      beneficiario: 'Cliente', valor: m.valor_liquido,
       parcela: { ...p, valor_liquido: m.valor_liquido, recebido_em: m.recebido_em,
-        parceria_pessoa_tipo: m.parceria_pessoa_tipo, parceria_pessoa_id: m.parceria_pessoa_id, parceria_valor: m.parceria_valor, parceria_nome: m.parceria_nome,
         // cliente da multa: o que ela já tem; sem isso, o da própria parcela (pessoa e conta andam juntas), depois o padrão do acordo
         ...(m.repasse_cliente_pessoa_id
           ? { repasse_cliente_tipo: m.repasse_cliente_tipo, repasse_cliente_pessoa_id: m.repasse_cliente_pessoa_id, repasse_cliente_conta_id: m.repasse_cliente_conta_id }
           : { repasse_cliente_tipo: p.repasse_cliente_tipo, repasse_cliente_pessoa_id: p.repasse_cliente_pessoa_id, repasse_cliente_conta_id: p.repasse_cliente_conta_id }),
-        repasse_cliente_em: m.repasse_cliente_em, repasse_parceiro_em: m.repasse_parceiro_em,
+        repasse_cliente_em: m.repasse_cliente_em,
         processo_id: acordo.processo_id, acordo_cliente_tipo: acordo.beneficiario_cliente_tipo,
         acordo_cliente_id: acordo.beneficiario_cliente_id, acordo_cliente_conta_id: acordo.beneficiario_cliente_conta_id },
     });
   }
+  // Repasse da MULTA desta parcela a UM parceiro (pode haver vários; `pp` identifica qual).
+  function pedirRepasseMultaParceiro(p, pp) {
+    setRepassandoParcela({
+      key: `multa-parceiro-${pp.id}`, origem: 'multa', tipo: 'parceiro', parceriaId: pp.id,
+      pessoaTipo: pp.pessoa_tipo, pessoaId: pp.pessoa_id,
+      beneficiario: pp.nome || 'Parceiro', valor: pp.valor,
+      parcela: { ...p, processo_id: acordo.processo_id },
+    });
+  }
   async function confirmarRepasseDaParcela(dados) {
     try {
-      if (repassandoParcela.origem === 'multa') await financeiroAPI.registrarRepasseMulta(repassandoParcela.parcela.id, { tipo: repassandoParcela.tipo, ...dados });
-      else await financeiroAPI.registrarRepasse(repassandoParcela.parcela.id, { tipo: repassandoParcela.tipo, ...dados });
+      const corpo = { tipo: repassandoParcela.tipo, ...dados, ...(repassandoParcela.tipo === 'parceiro' ? { parceria_id: repassandoParcela.parceriaId } : {}) };
+      if (repassandoParcela.origem === 'multa') await financeiroAPI.registrarRepasseMulta(repassandoParcela.parcela.id, corpo);
+      else await financeiroAPI.registrarRepasse(repassandoParcela.parcela.id, corpo);
       toast.success('Repasse registrado'); setRepassandoParcela(null); setParcelas(null); setAberto(false); onMudou();
     } catch (err) { toast.error(err.response?.data?.mensagem || 'Erro ao repassar'); }
   }
@@ -1271,7 +1302,7 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
   }
   // "Desfazer recebimento da multa": com repasse da multa já feito, só explica (e abre a lista de Repasses da pasta, se houver).
   function pedirDesfazerMulta(p) {
-    if (p.multa.repasse_cliente_em || p.multa.repasse_parceiro_em) {
+    if (p.multa.repasse_cliente_em || (p.multa.parcerias || []).some(pp => pp.repasse_em)) {
       if (onAbrirRepasses) { toast.info("Desfaça os repasses da multa em 'Repasses' (aberto abaixo) antes de desfazer o recebimento dela."); onAbrirRepasses(); return; }
       toast.info("Desfaça os repasses da multa na aba 'Repasses' antes de desfazer o recebimento dela.");
       return;
@@ -1350,7 +1381,9 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
                     {p.honor_tipo === 'fixo' && <span style={{ color: '#5b6472', fontSize: 11 }}> (Fixo)</span>}
                   </td>}
                   {!semHonorario && <td style={{ textAlign: 'right' }}>{formatarMoeda(p.valor_liquido)}</td>}
-                  <td>{p.parceria_nome ? `${p.parceria_nome}${p.parceria_valor ? ' · ' + formatarMoeda(p.parceria_valor) : ''}` : '—'}</td>
+                  <td>{(p.parcerias || []).length
+                    ? p.parcerias.map(pp => `${pp.nome || 'Parceiro'}${pp.valor ? ' · ' + formatarMoeda(pp.valor) : ''}`).join(', ')
+                    : '—'}</td>
                   <td style={{ maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={p.observacao || ''}>
                     {p.observacao || '—'}
                   </td>
@@ -1364,8 +1397,10 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
                       <div style={{ fontSize: 10, color: '#047857', marginTop: 2 }}>
                         {p.repasse_cliente_em ? <div>✓ Cliente {formatarData(p.repasse_cliente_em)}</div>
                           : Number(p.valor_liquido) > 0 && <div style={{ color: '#b45309' }}>○ Falta repassar ao cliente</div>}
-                        {p.parceria_pessoa_id && (p.repasse_parceiro_em ? <div>✓ Parceiro {formatarData(p.repasse_parceiro_em)}</div>
-                          : Number(p.parceria_valor) > 0 && <div style={{ color: '#b45309' }}>○ Falta repassar ao parceiro</div>)}
+                        {(p.parcerias || []).map(pp => (
+                          <div key={pp.id}>{pp.repasse_em ? `✓ ${pp.nome || 'Parceiro'} ${formatarData(pp.repasse_em)}`
+                            : Number(pp.valor) > 0 && <span style={{ color: '#b45309' }}>○ Falta repassar a {pp.nome || 'parceiro'}</span>}</div>
+                        ))}
                         {cicloDaParcela(p)?.length === 0 && <div style={{ color: '#047857', fontWeight: 600 }}>✓ Ciclo concluído</div>}
                       </div>
                     )}
@@ -1381,7 +1416,7 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
                         // Continua visível com repasse pendente para poder explicar o porquê do bloqueio.
                         // A multa é independente da parcela: não trava o desfazer.
                         onClick: () => {
-                          if (p.repasse_cliente_em || p.repasse_parceiro_em) {
+                          if (p.repasse_cliente_em || (p.parcerias || []).some(pp => pp.repasse_em)) {
                             if (onAbrirRepasses) { toast.info("Desfaça os repasses em 'Repasses' (aberto abaixo) antes de desfazer o recebimento."); onAbrirRepasses(); return; }
                             toast.info("Desfaça os repasses na aba 'Repasses' antes de desfazer o recebimento.");
                             return;
@@ -1392,15 +1427,14 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
                       // Uma vez lançada, parcela e multa são INDEPENDENTES: cada uma é recebida e desfeita
                       // sozinha, em qualquer ordem (a empresa pode pagar uma antes da outra).
                       // Repasse desta parcela: só recebida e com repasse pendente. Um só pendente → abre direto; cliente E parceiro → submenu.
-                      { label: `Repassar ao ${cicloDaParcela(p)?.[0] || 'cliente'}`, icone: '💸',
+                      { label: `Repassar ao ${cicloDaParcela(p)?.[0]?.tipo === 'parceiro' ? `parceiro: ${cicloDaParcela(p)[0].parceria.nome || 'Parceiro'}` : 'cliente'}`, icone: '💸',
                         oculto: !(podeRepassar && cicloDaParcela(p)?.length === 1),
-                        onClick: () => pedirRepasse(p, cicloDaParcela(p)[0]) },
+                        onClick: () => (cicloDaParcela(p)[0].tipo === 'cliente' ? pedirRepasse(p) : pedirRepasseParceiro(p, cicloDaParcela(p)[0].parceria)) },
                       { label: 'Repassar', icone: '💸',
-                        oculto: !(podeRepassar && cicloDaParcela(p)?.length === 2),
-                        submenu: [
-                          { label: 'Repassar ao cliente', icone: '💸', onClick: () => pedirRepasse(p, 'cliente') },
-                          { label: 'Repassar ao parceiro', icone: '💸', onClick: () => pedirRepasse(p, 'parceiro') },
-                        ] },
+                        oculto: !(podeRepassar && cicloDaParcela(p)?.length > 1),
+                        submenu: (cicloDaParcela(p) || []).map(c => c.tipo === 'cliente'
+                          ? { label: 'Repassar ao cliente', icone: '💸', onClick: () => pedirRepasse(p) }
+                          : { label: `Repassar ao parceiro: ${c.parceria.nome || 'Parceiro'}`, icone: '💸', onClick: () => pedirRepasseParceiro(p, c.parceria) }) },
                       { label: 'Lançar multa', icone: '⚠️',
                         oculto: !(podeAlterar && p.status === 'pendente' && !p.multa && !semHonorario),
                         onClick: () => setMultaEditando(p) },
@@ -1424,9 +1458,11 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
                           { label: 'Recibo — Cliente', icone: '📄',
                             oculto: !(temPermissao('documentos','cadastrar') && p.repasse_cliente_em && !semHonorario),
                             gerarDoc: { ancoraTipo: 'pagamento', ancoraId: p.id, beneficiario: 'cliente' } },
-                          { label: `Recibo — Parceiro${p.parceria_nome ? `: ${p.parceria_nome}` : ''}`, icone: '📄',
-                            oculto: !(temPermissao('documentos','cadastrar') && p.repasse_parceiro_em),
-                            gerarDoc: { ancoraTipo: 'pagamento', ancoraId: p.id, beneficiario: 'parceiro' } },
+                          ...(p.parcerias || []).filter(pp => pp.repasse_em).map(pp => ({
+                            label: `Recibo — Parceiro: ${pp.nome || 'Parceiro'}`, icone: '📄',
+                            oculto: !temPermissao('documentos', 'cadastrar'),
+                            gerarDoc: { ancoraTipo: 'pagamento', ancoraId: p.id, beneficiario: 'parceiro', destinatarioTipo: pp.pessoa_tipo, destinatarioId: pp.pessoa_id },
+                          })),
                         ] },
                     ]} />
                   </td>
@@ -1445,7 +1481,9 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
                       {p.multa.honor_tipo === 'fixo' && <span style={{ color: '#5b6472', fontSize: 11 }}> (Fixo)</span>}
                     </td>
                     <td style={{ textAlign: 'right' }}>{formatarMoeda(p.multa.valor_liquido)}</td>
-                    <td>{p.multa.parceria_nome ? `${p.multa.parceria_nome}${p.multa.parceria_valor ? ' · ' + formatarMoeda(p.multa.parceria_valor) : ''}` : '—'}</td>
+                    <td>{(p.multa.parcerias || []).length
+                      ? p.multa.parcerias.map(pp => `${pp.nome || 'Parceiro'}${pp.valor ? ' · ' + formatarMoeda(pp.valor) : ''}`).join(', ')
+                      : '—'}</td>
                     <td style={{ maxWidth: '180px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
                       title={p.multa.percentual_juiz != null ? `Percentual fixado pelo juiz: ${p.multa.percentual_juiz}%` : ''}>
                       {p.multa.percentual_juiz != null ? `${p.multa.percentual_juiz}% (juiz)` : '—'}
@@ -1459,8 +1497,10 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
                         <div style={{ fontSize: 10, color: '#047857', marginTop: 2 }}>
                           {p.multa.repasse_cliente_habilitado ? (p.multa.repasse_cliente_em ? <div>✓ Cliente {formatarData(p.multa.repasse_cliente_em)}</div>
                             : <div style={{ color: '#b45309' }}>○ Falta repassar ao cliente</div>) : null}
-                          {p.multa.repasse_parceiro_habilitado ? (p.multa.repasse_parceiro_em ? <div>✓ Parceiro {formatarData(p.multa.repasse_parceiro_em)}</div>
-                            : <div style={{ color: '#b45309' }}>○ Falta repassar ao parceiro</div>) : null}
+                          {p.multa.repasse_parceiro_habilitado && (p.multa.parcerias || []).filter(pp => pp.habilitado).map(pp => (
+                            <div key={pp.id}>{pp.repasse_em ? `✓ ${pp.nome || 'Parceiro'} ${formatarData(pp.repasse_em)}`
+                              : Number(pp.valor) > 0 && <span style={{ color: '#b45309' }}>○ Falta repassar a {pp.nome || 'parceiro'}</span>}</div>
+                          ))}
                         </div>
                       )}
                     </td>
@@ -1469,15 +1509,14 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
                         { label: 'Receber multa', icone: '💰',
                           oculto: !(podeAlterar && p.multa.status === 'pendente'),
                           onClick: () => setRecebendoMulta(p) },
-                        { label: `Repassar ao ${cicloDaMulta(p.multa)?.[0] || 'cliente'}`, icone: '💸',
+                        { label: `Repassar ao ${cicloDaMulta(p.multa)?.[0]?.tipo === 'parceiro' ? `parceiro: ${cicloDaMulta(p.multa)[0].parceria.nome || 'Parceiro'}` : 'cliente'}`, icone: '💸',
                           oculto: !(podeRepassar && cicloDaMulta(p.multa)?.length === 1),
-                          onClick: () => pedirRepasseMulta(p, cicloDaMulta(p.multa)[0]) },
+                          onClick: () => (cicloDaMulta(p.multa)[0].tipo === 'cliente' ? pedirRepasseMulta(p) : pedirRepasseMultaParceiro(p, cicloDaMulta(p.multa)[0].parceria)) },
                         { label: 'Repassar', icone: '💸',
-                          oculto: !(podeRepassar && cicloDaMulta(p.multa)?.length === 2),
-                          submenu: [
-                            { label: 'Repassar ao cliente', icone: '💸', onClick: () => pedirRepasseMulta(p, 'cliente') },
-                            { label: 'Repassar ao parceiro', icone: '💸', onClick: () => pedirRepasseMulta(p, 'parceiro') },
-                          ] },
+                          oculto: !(podeRepassar && cicloDaMulta(p.multa)?.length > 1),
+                          submenu: (cicloDaMulta(p.multa) || []).map(c => c.tipo === 'cliente'
+                            ? { label: 'Repassar ao cliente', icone: '💸', onClick: () => pedirRepasseMulta(p) }
+                            : { label: `Repassar ao parceiro: ${c.parceria.nome || 'Parceiro'}`, icone: '💸', onClick: () => pedirRepasseMultaParceiro(p, c.parceria) }) },
                         { label: 'Desfazer recebimento da multa', icone: '↩️',
                           oculto: !(podeAlterar && p.multa.status === 'pago'),
                           onClick: () => pedirDesfazerMulta(p) },
@@ -1494,7 +1533,7 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
                 <td style={{ textAlign: 'right' }}>{formatarMoeda(round2(parcelas.reduce((s, p) => s + Number(p.valor_bruto || 0), 0)))}</td>
                 {!semHonorario && <td style={{ textAlign: 'right' }}>{formatarMoeda(round2(parcelas.reduce((s, p) => s + Number(p.honor_valor || 0), 0)))}</td>}
                 {!semHonorario && <td style={{ textAlign: 'right' }}>{formatarMoeda(round2(parcelas.reduce((s, p) => s + Number(p.valor_liquido || 0), 0)))}</td>}
-                <td>{formatarMoeda(round2(parcelas.reduce((s, p) => s + Number(p.parceria_valor || 0), 0)))}</td>
+                <td>{formatarMoeda(round2(parcelas.reduce((s, p) => s + (p.parcerias || []).reduce((s2, pp) => s2 + Number(pp.valor || 0), 0), 0)))}</td>
                 <td colSpan={3}></td>
               </tr>
             </tfoot>
@@ -1568,7 +1607,9 @@ function ModalRecibosAcordo({ acordoId, onFechar }) {
       };
       if (p.repasse_cliente_em) adicionar('cliente', p.repasse_cliente_tipo, p.repasse_cliente_pessoa_id,
         nomeDoSnapshot(p.repasse_cliente_destino_snapshot, 'Cliente'));
-      if (p.repasse_parceiro_em) adicionar('parceiro', p.parceria_pessoa_tipo, p.parceria_pessoa_id, p.parceria_nome);
+      for (const pp of (p.parcerias || [])) {
+        if (pp.repasse_em) adicionar('parceiro', pp.pessoa_tipo, pp.pessoa_id, pp.nome);
+      }
     }
     return [...mapa.values()];
   })();
@@ -1817,9 +1858,11 @@ function ModalQuitarAcordo({ parcelasPendentes, onCancelar, onConfirmar }) {
   const parceiros = [];
   const vistos = new Set();
   for (const p of parcelasPendentes) {
-    if (p.parceria_pessoa_id && Number(p.parceria_valor) > 0) {
-      const chave = `${p.parceria_pessoa_tipo}:${p.parceria_pessoa_id}`;
-      if (!vistos.has(chave)) { vistos.add(chave); parceiros.push({ chave, tipo: p.parceria_pessoa_tipo, pessoa_id: p.parceria_pessoa_id, nome: p.parceria_nome || 'Parceiro' }); }
+    for (const pp of (p.parcerias || [])) {
+      if (Number(pp.valor) > 0) {
+        const chave = `${pp.pessoa_tipo}:${pp.pessoa_id}`;
+        if (!vistos.has(chave)) { vistos.add(chave); parceiros.push({ chave, tipo: pp.pessoa_tipo, pessoa_id: pp.pessoa_id, nome: pp.nome || 'Parceiro' }); }
+      }
     }
   }
   // destinos[chave] = { tipoDestino: 'bancaria'|'em_maos', contaId, contas: [...] }
@@ -1969,7 +2012,7 @@ function ModalMulta({ parcela, onCancelar, onConfirmar }) {
   const [repasseCliente, setRepasseCliente] = useState(!!multa?.repasse_cliente_habilitado);
   const [repasseParceiro, setRepasseParceiro] = useState(!!multa?.repasse_parceiro_habilitado);
   const [salvando, setSalvando] = useState(false);
-  const temParceiro = !!parcela.parceria_pessoa_id;
+  const temParceiro = !!(parcela.parcerias && parcela.parcerias.length);
 
   // % preenche o valor automaticamente (base = valor bruto da própria parcela); editar o
   // valor na mão zera o % e o valor digitado passa a prevalecer.
@@ -2033,7 +2076,7 @@ function ModalMulta({ parcela, onCancelar, onConfirmar }) {
           {temParceiro && (
             <div className="form-group" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <input type="checkbox" id="multaRepParceiro" checked={repasseParceiro} onChange={e => setRepasseParceiro(e.target.checked)} />
-              <label htmlFor="multaRepParceiro" style={{ margin: 0 }}>Repasse ao parceiro{parcela.parceria_nome ? ` (${parcela.parceria_nome})` : ''}</label>
+              <label htmlFor="multaRepParceiro" style={{ margin: 0 }}>Repasse ao(s) parceiro(s){parcela.parcerias?.length ? ` (${parcela.parcerias.map(pp => pp.nome).join(', ')})` : ''}</label>
             </div>
           )}
         </div>
@@ -2217,7 +2260,7 @@ export function ModalAcordo({ processoId, acordoId, tipo, onFechar, descricaoIni
           vencimento: String(p.vencimento).slice(0, 10),
           valor_bruto: numeroParaMascaraMoeda(p.valor_bruto),
           honor_valor: p.honor_tipo === 'fixo' ? numeroParaMascaraMoeda(p.honor_valor) : '',
-          parceria_valor: p.parceria_tipo === 'fixo' ? numeroParaMascaraMoeda(p.parceria_valor) : '',
+          parcerias: (p.parcerias || []).map(pp => ({ ...pp, valor: pp.tipo === 'fixo' ? numeroParaMascaraMoeda(pp.valor) : pp.valor })),
         })));
       }
     }).catch(() => toast.error('Erro ao carregar acordo'));
@@ -2264,8 +2307,8 @@ export function ModalAcordo({ processoId, acordoId, tipo, onFechar, descricaoIni
         ...p,
         valor_bruto: numeroParaMascaraMoeda(p.valor_bruto),
         honor_valor: p.honor_tipo === 'fixo' ? numeroParaMascaraMoeda(p.honor_valor) : '',
-        parceria_valor: '',
-        ...(parceriaAcordo || {}),   // se houver parceria do acordo, já aplica em todas
+        parcerias: [],
+        ...(parceriaAcordo || {}),   // se houver parceria do acordo, já aplica em todas (lista de parceiros)
       })));
     } catch (err) { toast.error(err.response?.data?.mensagem || 'Erro ao gerar parcelas'); }
     finally { setGerando(false); }
@@ -2318,7 +2361,7 @@ export function ModalAcordo({ processoId, acordoId, tipo, onFechar, descricaoIni
   // Parceria do ACORDO INTEIRO: aplica (ou limpa) a mesma parceria em todas as parcelas
   // Parcela já recebida NÃO muda (a divisão do dinheiro que já entrou fica como está): vale só para as demais.
   function aplicarParceriaAcordo(dados) {
-    setParceriaAcordo(dados.parceria_pessoa_id ? dados : null);
+    setParceriaAcordo(dados.parcerias?.length ? dados : null);
     setParcelas(arr => arr.map(p => (p.status === 'pago' ? p : { ...p, ...dados })));
     setModalParcAcordo(false);
   }
@@ -2357,8 +2400,11 @@ export function ModalAcordo({ processoId, acordoId, tipo, onFechar, descricaoIni
       valor_bruto: parseMoeda(p.valor_bruto),
       honor_percentual: p.honor_tipo === 'percent' ? (Number(p.honor_percentual) || 0) : null,
       honor_valor: p.honor_tipo === 'fixo' ? parseMoeda(p.honor_valor) : 0,
-      parceria_percentual: p.parceria_tipo === 'percent' ? (Number(p.parceria_percentual) || 0) : null,
-      parceria_valor: p.parceria_tipo === 'fixo' ? parseMoeda(p.parceria_valor) : null,
+      parcerias: (p.parcerias || []).map(pp => ({
+        pessoa_tipo: pp.pessoa_tipo, pessoa_id: pp.pessoa_id, tipo: pp.tipo,
+        percentual: pp.tipo === 'percent' ? (Number(pp.percentual) || 0) : null,
+        valor: pp.tipo === 'fixo' ? parseMoeda(pp.valor) : null,
+      })),
     }));
     const payload = {
       tipo: tipoAcordo,
@@ -2493,7 +2539,7 @@ export function ModalAcordo({ processoId, acordoId, tipo, onFechar, descricaoIni
           <button type="button" className="btn btn-outline" style={{ marginBottom: '12px', marginLeft: '8px' }}
             onClick={() => setModalParcAcordo(true)}
             title={temParcelasRecebidas ? 'Vale só para as parcelas ainda não recebidas. As já recebidas não mudam.' : ''}>
-            {parceriaAcordo?.parceria_pessoa_id ? `👥 Parceria do ${avulso ? 'recebimento' : 'acordo'}: ${parceriaAcordo.parceria_nome}` : '+ Parceria do acordo (todas as parcelas)'}
+            {parceriaAcordo?.parcerias?.length ? `👥 Parceria do ${avulso ? 'recebimento' : 'acordo'}: ${parceriaAcordo.parcerias.map(pp => pp.nome).join(', ')}` : '+ Parceria do acordo (todas as parcelas)'}
           </button>
           {parcelas.length > 0 && (
             <span style={{ marginLeft: '12px', color: '#6b7280', fontSize: '13px' }}>
@@ -2559,10 +2605,10 @@ export function ModalAcordo({ processoId, acordoId, tipo, onFechar, descricaoIni
                       <td style={{ whiteSpace: 'nowrap' }}>{formatarMoeda(liquidoDaParcela(p))}</td>
                       </>)}
                       <td>
-                        {p.parceria_pessoa_id
-                          ? <button className="btn btn-outline" title={`${p.parceria_nome || 'Parceiro'}${parceriaDaParcela(p) ? ' · ' + formatarMoeda(parceriaDaParcela(p)) : ''}`}
+                        {(p.parcerias || []).length
+                          ? <button className="btn btn-outline" title={`${p.parcerias.map(pp => pp.nome).join(', ')} · ${formatarMoeda(somaParceriasParcela(p))}`}
                               style={{ fontSize: '11px', padding: '2px 6px', maxWidth: '150px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', display: 'inline-block', verticalAlign: 'middle' }}
-                              disabled={parcelaRecebida} onClick={() => setParceriaRow(i)}>{p.parceria_nome || 'Parceiro'}{parceriaDaParcela(p) ? ` · ${formatarMoeda(parceriaDaParcela(p))}` : ''}</button>
+                              disabled={parcelaRecebida} onClick={() => setParceriaRow(i)}>{p.parcerias.map(pp => pp.nome).join(', ')} · {formatarMoeda(somaParceriasParcela(p))}</button>
                           : <button className="btn btn-outline" style={{ fontSize: '11px', padding: '2px 6px', whiteSpace: 'nowrap' }}
                               disabled={parcelaRecebida} onClick={() => setParceriaRow(i)}>+ parceria</button>}
                       </td>
@@ -2610,14 +2656,16 @@ export function ModalAcordo({ processoId, acordoId, tipo, onFechar, descricaoIni
 // SUB-MODAL: parceria de uma parcela (pessoa + % do honorário ou valor fixo)
 // ============================================================
 function ModalParceriaParcela({ parcela, onCancelar, onAplicar, titulo = 'Parceria da parcela', avulso = false }) {
-  const [tipoPessoa, setTipoPessoa] = useState(parcela.parceria_pessoa_tipo || 'fisica');
-  const [busca, setBusca] = useState(parcela.parceria_nome || '');
+  // Lista de parceiros já aplicados (zero, um ou vários). `pp.valor` de tipo fixo já chega
+  // mascarado (string) de quem monta `parcela` — nunca remascarar aqui.
+  const [lista, setLista] = useState(() => (parcela.parcerias || []).map(pp => ({ ...pp })));
+  const [tipoPessoa, setTipoPessoa] = useState('fisica');
+  const [busca, setBusca] = useState('');
   const [resultados, setResultados] = useState([]);
-  const [sel, setSel] = useState(parcela.parceria_pessoa_id
-    ? { id: parcela.parceria_pessoa_id, tipo: parcela.parceria_pessoa_tipo, nome: parcela.parceria_nome } : null);
-  const [tipo, setTipo] = useState(parcela.parceria_tipo || 'percent');
-  const [percentual, setPercentual] = useState(parcela.parceria_percentual ?? 50);
-  const [valorFixo, setValorFixo] = useState(parcela.parceria_valor ?? '');
+  const [sel, setSel] = useState(null);
+  const [tipo, setTipo] = useState('percent');
+  const [percentual, setPercentual] = useState(50);
+  const [valorFixo, setValorFixo] = useState('');
 
   async function buscar(termo) {
     if (termo.length < 2) { setResultados([]); return; }
@@ -2626,29 +2674,50 @@ function ModalParceriaParcela({ parcela, onCancelar, onAplicar, titulo = 'Parcer
     if (data.ok) setResultados(data.dados.registros);
   }
 
-  function aplicar() {
+  function adicionar() {
     if (!sel) return toast.error('Selecione o parceiro');
-    onAplicar({
-      parceria_pessoa_tipo: sel.tipo, parceria_pessoa_id: sel.id, parceria_nome: sel.nome,
-      parceria_tipo: tipo,
-      parceria_percentual: tipo === 'percent' ? Number(percentual) || 0 : null,
-      parceria_valor: tipo === 'fixo' ? valorFixo : null,   // string mascarada; parse no cálculo/salvar
-    });
+    if (lista.some(pp => pp.pessoa_tipo === sel.tipo && Number(pp.pessoa_id) === Number(sel.id))) {
+      return toast.error('Este parceiro já está na lista.');
+    }
+    setLista(l => [...l, {
+      pessoa_tipo: sel.tipo, pessoa_id: sel.id, nome: sel.nome, tipo,
+      percentual: tipo === 'percent' ? Number(percentual) || 0 : null,
+      valor: tipo === 'fixo' ? valorFixo : null,   // string mascarada; parse no cálculo/salvar
+    }]);
+    setSel(null); setBusca(''); setResultados([]); setTipo('percent'); setPercentual(50); setValorFixo('');
   }
-  function remover() {
-    onAplicar({ parceria_pessoa_tipo: null, parceria_pessoa_id: null, parceria_nome: null, parceria_tipo: null, parceria_percentual: null, parceria_valor: null });
+  function remover(idx) {
+    setLista(l => l.filter((_, i) => i !== idx));
+  }
+  function aplicar() {
+    onAplicar({ parcerias: lista });
   }
 
   return (
     <div className="modal-overlay" style={{ zIndex: 1100 }}>
-      <div className="modal-box" style={{ maxWidth: '460px' }}>
+      <div className="modal-box" style={{ maxWidth: '480px' }}>
         <div className="modal-header">
           <h3>{titulo}</h3>
           <button className="modal-fechar" onClick={onCancelar}>✕</button>
         </div>
         <div className="modal-body">
-          <p style={{ color: '#6b7280', fontSize: '13px', marginTop: 0 }}>{avulso ? <>A parceria incide sobre o <strong>valor</strong> desta parcela (no recebimento avulso, todo o valor é do escritório).</> : <>A parceria incide sobre o <strong>honorário</strong> desta parcela.</>}</p>
-          <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
+          <p style={{ color: '#6b7280', fontSize: '13px', marginTop: 0 }}>{avulso ? <>A parceria incide sobre o <strong>valor</strong> desta parcela (no recebimento avulso, todo o valor é do escritório).</> : <>A parceria incide sobre o <strong>honorário</strong> desta parcela.</>} Pode haver mais de um parceiro.</p>
+
+          {lista.length > 0 && (
+            <div style={{ marginBottom: 12 }}>
+              {lista.map((pp, idx) => (
+                <div key={`${pp.pessoa_tipo}:${pp.pessoa_id}`} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', border: '1px solid #e5e7eb', borderRadius: 6, marginBottom: 6 }}>
+                  <div style={{ flex: 1, fontSize: 13 }}>
+                    <strong>{pp.nome || 'Parceiro'}</strong> — {pp.tipo === 'fixo' ? `${formatarMoeda(parseMoeda(pp.valor))} (fixo)` : `${pp.percentual}%`}
+                  </div>
+                  <button type="button" className="btn btn-danger" style={{ fontSize: 11, padding: '2px 8px' }} onClick={() => remover(idx)}>Remover</button>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <strong style={{ fontSize: 13 }}>Adicionar parceiro</strong>
+          <div style={{ display: 'flex', gap: '8px', marginTop: '6px', marginBottom: '8px' }}>
             <select aria-label="Tipo de pessoa do parceiro" className="form-control" style={{ maxWidth: '130px' }} value={tipoPessoa}
               onChange={e => { setTipoPessoa(e.target.value); setResultados([]); }}>
               <option value="fisica">Física</option>
@@ -2656,7 +2725,7 @@ function ModalParceriaParcela({ parcela, onCancelar, onAplicar, titulo = 'Parcer
             </select>
             <div style={{ flex: 1, position: 'relative' }}>
               <input aria-label="Buscar parceiro" className="form-control" autoComplete="off" placeholder="Buscar parceiro..."
-                value={busca} onChange={e => { setBusca(e.target.value); buscar(e.target.value); }} />
+                value={busca} onChange={e => { setBusca(e.target.value); setSel(null); buscar(e.target.value); }} />
               {resultados.length > 0 && (
                 <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: '#fff', border: '1px solid #ddd', borderRadius: '6px', zIndex: 20, maxHeight: '130px', overflowY: 'auto' }}>
                   {resultados.map(r => (
@@ -2669,7 +2738,7 @@ function ModalParceriaParcela({ parcela, onCancelar, onAplicar, titulo = 'Parcer
               )}
             </div>
           </div>
-          {sel && <p style={{ fontSize: '13px' }}>Parceiro: <strong>{sel.nome}</strong></p>}
+          {sel && <p style={{ fontSize: '13px' }}>Selecionado: <strong>{sel.nome}</strong></p>}
           <div className="grid-2">
             <div className="form-group">
               <label className="form-label">Forma</label>
@@ -2685,9 +2754,9 @@ function ModalParceriaParcela({ parcela, onCancelar, onAplicar, titulo = 'Parcer
                 : <input aria-label="Valor (R$)" type="text" inputMode="numeric" className="form-control" value={valorFixo} onChange={e => setValorFixo(mascaraMoeda(e.target.value))} placeholder="0,00" />}
             </div>
           </div>
+          <button type="button" className="btn btn-outline" style={{ marginTop: '8px' }} onClick={adicionar}>+ Adicionar parceiro à lista</button>
         </div>
         <div className="modal-footer">
-          {parcela.parceria_pessoa_id && <button className="btn btn-danger" onClick={remover} style={{ marginRight: 'auto' }}>Remover</button>}
           <button className="btn btn-secondary" onClick={onCancelar}>Cancelar</button>
           <button className="btn btn-primary" onClick={aplicar}>Aplicar</button>
         </div>

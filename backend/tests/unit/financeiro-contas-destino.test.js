@@ -79,7 +79,7 @@ test('ciclo financeiro registra o bruto ao receber e as saídas somente nos repa
   assert.match(controller, /tipo, valor, origem, usuario_id, conta_financeira_id\)\r?\n\s+VALUES \(\?, \?, \?, \?, 'saida'/);
   assert.match(controller, /DELETE FROM conta_corrente WHERE parcela_id=\? AND origem=\?/);
   assert.match(financeiroFront, /Falta repassar ao cliente/);
-  assert.match(financeiroFront, /Falta repassar ao parceiro/);
+  assert.match(financeiroFront, /Falta repassar a \{pp\.nome \|\| 'parceiro'\}/);
 });
 
 test('repasse preserva observação independente por destinatário e atualiza o extrato em tela', () => {

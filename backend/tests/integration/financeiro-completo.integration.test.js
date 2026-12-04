@@ -31,13 +31,23 @@ async function sql(q, params = []) {
 }
 const um = async (q, p) => (await sql(q, p))[0];
 const msg = (r) => String(r.body.mensagem || '');
+// Agora pode haver mais de um parceiro por parcela/multa (acordo_parcela_parceria /
+// acordo_parcela_multa_parceria); os testes que repassam a "o parceiro" pegam o primeiro.
+const parceriaIdDaParcela = async (parcelaId) => (await um('SELECT id FROM acordo_parcela_parceria WHERE parcela_id = ? ORDER BY id LIMIT 1', [parcelaId]))?.id;
+const parceriaIdDaMulta = async (parcelaId) => (await um(
+  `SELECT amp.id FROM acordo_parcela_multa_parceria amp JOIN acordo_parcela_multa m ON m.id = amp.multa_id
+    WHERE m.parcela_id = ? ORDER BY amp.id LIMIT 1`, [parcelaId]))?.id;
+const somaParceriaParcela = async (parcelaId) => Number((await um('SELECT COALESCE(SUM(valor),0) AS v FROM acordo_parcela_parceria WHERE parcela_id = ?', [parcelaId])).v);
+const somaParceriaMulta = async (parcelaId) => Number((await um(
+  `SELECT COALESCE(SUM(amp.valor),0) AS v FROM acordo_parcela_multa_parceria amp JOIN acordo_parcela_multa m ON m.id = amp.multa_id
+    WHERE m.parcela_id = ?`, [parcelaId])).v);
 
 // Acordo de 1 parcela de R$ 1.000: honorário 30% (300), líquido 700; parceria opcional de 50% do honorário (150).
 async function novoAcordo({ parceria = false, cliente = true, valor = 1000, parcelas = 1, tipo } = {}) {
   const por = Math.round((valor / parcelas) * 100) / 100;
   const lista = Array.from({ length: parcelas }, (_, i) => ({
     numero: i + 1, vencimento: `2026-0${i + 1}-05`, valor_bruto: por, honor_tipo: 'percent', honor_percentual: 30,
-    ...(parceria ? { parceria_pessoa_tipo: 'fisica', parceria_pessoa_id: F.parceiroId, parceria_tipo: 'percent', parceria_percentual: 50 } : {}),
+    parcerias: parceria ? [{ pessoa_tipo: 'fisica', pessoa_id: F.parceiroId, tipo: 'percent', percentual: 50 }] : [],
   }));
   const corpo = { descricao: 'Acordo do teste', valor_total: por * parcelas, qtd_parcelas: parcelas, data_primeira: '2026-01-05', parcelas: lista, tipo,
     ...(cliente ? { beneficiario_cliente_tipo: 'fisica', beneficiario_cliente_id: F.clienteId, beneficiario_cliente_conta_id: F.contaClienteId } : {}) };
@@ -192,15 +202,16 @@ test('acordo: criar com parceria e beneficiário, listar, buscar, e recusar dado
   assert.match(msg(sem), /Informe as parcelas/);
   assert.match(msg(await api().post('/api/financeiro/processo/1/acordo').send({ valor_total: 0, parcelas: [{ vencimento: '2026-01-05', valor_bruto: 1 }] })), /Valor total inválido/);
   // parceria fixa maior que o honorário é recusada
-  const parceriaGrande = await api().post('/api/financeiro/processo/1/acordo').send({ valor_total: 100, parcelas: [{ vencimento: '2026-01-05', valor_bruto: 100, honor_tipo: 'percent', honor_percentual: 10, parceria_pessoa_tipo: 'fisica', parceria_pessoa_id: F.parceiroId, parceria_tipo: 'fixo', parceria_valor: 50 }] });
-  assert.equal(parceriaGrande.status, 422); assert.match(msg(parceriaGrande), /parceria .* não pode ser maior que o honorário/);
+  const parceriaGrande = await api().post('/api/financeiro/processo/1/acordo').send({ valor_total: 100, parcelas: [{ vencimento: '2026-01-05', valor_bruto: 100, honor_tipo: 'percent', honor_percentual: 10,
+    parcerias: [{ pessoa_tipo: 'fisica', pessoa_id: F.parceiroId, tipo: 'fixo', valor: 50 }] }] });
+  assert.equal(parceriaGrande.status, 422); assert.match(msg(parceriaGrande), /não pode ser maior que o honorário/);
   // conta de outra pessoa como destino do cliente é recusada
   const contaAlheia = await api().post('/api/financeiro/processo/1/acordo').send({ valor_total: 100, beneficiario_cliente_tipo: 'fisica', beneficiario_cliente_id: F.parceiroId, beneficiario_cliente_conta_id: F.contaClienteId, parcelas: [{ vencimento: '2026-01-05', valor_bruto: 100 }] });
   assert.equal(contaAlheia.status, 422); assert.match(msg(contaAlheia), /não pertence à pessoa/);
 
   const { acordoId, parcelaId } = await novoAcordo({ parceria: true, parcelas: 2 });
   const parc = await um('SELECT * FROM acordo_parcela WHERE id = ?', [parcelaId]);
-  assert.deepEqual({ bruto: Number(parc.valor_bruto), honor: Number(parc.honor_valor), liq: Number(parc.valor_liquido), parceria: Number(parc.parceria_valor) }, { bruto: 500, honor: 150, liq: 350, parceria: 75 });
+  assert.deepEqual({ bruto: Number(parc.valor_bruto), honor: Number(parc.honor_valor), liq: Number(parc.valor_liquido), parceria: await somaParceriaParcela(parcelaId) }, { bruto: 500, honor: 150, liq: 350, parceria: 75 });
   assert.equal(parc.repasse_cliente_pessoa_id, F.clienteId);
 
   const lista = (await api().get('/api/financeiro/processo/1/acordos')).body.dados;
@@ -366,7 +377,8 @@ test('repasse em mãos (caixa + dinheiro) e ao parceiro; listas de repasses pend
   assert.match((await um("SELECT descricao FROM conta_corrente WHERE parcela_id = ? AND origem = 'rep_cliente'", [parcelaId])).descricao, /em mãos/);
 
   // parceiro: 50% do honorário (300) = 150; conta do parceiro é a escolhida
-  const parceiro = await api().put(`/api/financeiro/parcela/${parcelaId}/repasse`).send({ tipo: 'parceiro', data: '2026-01-08', forma_id: F.formaAmbos, conta_financeira_id: F.contaBanco, conta_bancaria_id: F.contaParceiroId });
+  const parceriaId = await parceriaIdDaParcela(parcelaId);
+  const parceiro = await api().put(`/api/financeiro/parcela/${parcelaId}/repasse`).send({ tipo: 'parceiro', parceria_id: parceriaId, data: '2026-01-08', forma_id: F.formaAmbos, conta_financeira_id: F.contaBanco, conta_bancaria_id: F.contaParceiroId });
   assert.equal(parceiro.status, 200, JSON.stringify(parceiro.body));
   const saidaParceiro = await um("SELECT valor FROM conta_corrente WHERE parcela_id = ? AND origem = 'rep_parceiro'", [parcelaId]);
   assert.equal(Number(saidaParceiro.valor), 150);
@@ -378,9 +390,9 @@ test('repasse em mãos (caixa + dinheiro) e ao parceiro; listas de repasses pend
   // parcela sem parceria não aceita repasse ao parceiro
   const { parcelaId: semParceria } = await novoAcordo();
   await receber(semParceria);
-  assert.match(msg(await api().put(`/api/financeiro/parcela/${semParceria}/repasse`).send({ tipo: 'parceiro', forma_id: F.formaAmbos, conta_financeira_id: F.contaBanco })), /não tem parceria/);
+  assert.match(msg(await api().put(`/api/financeiro/parcela/${semParceria}/repasse`).send({ tipo: 'parceiro', parceria_id: 999999, forma_id: F.formaAmbos, conta_financeira_id: F.contaBanco })), /não encontrado/);
   // desfazer parceiro
-  assert.equal((await api().put(`/api/financeiro/parcela/${parcelaId}/repasse/desfazer`).send({ tipo: 'parceiro' })).status, 200);
+  assert.equal((await api().put(`/api/financeiro/parcela/${parcelaId}/repasse/desfazer`).send({ tipo: 'parceiro', parceria_id: parceriaId })).status, 200);
   assert.equal((await um("SELECT COUNT(*) AS n FROM conta_corrente WHERE parcela_id = ? AND origem = 'rep_parceiro'", [parcelaId])).n, 0);
 });
 
@@ -410,7 +422,7 @@ test('multa: lançar, editar, receber, repassar, desfazer e remover — ciclo co
   // lançar: herda honorário (30%) e parceria (50% do honorário) da parcela; ainda não mexe na conta corrente
   assert.equal((await multa(base)).status, 201);
   const lancada = await um('SELECT * FROM acordo_parcela_multa WHERE parcela_id = ?', [parcelaId]);
-  assert.deepEqual({ bruto: Number(lancada.valor_bruto), honor: Number(lancada.honor_valor), liq: Number(lancada.valor_liquido), parceria: Number(lancada.parceria_valor), status: lancada.status },
+  assert.deepEqual({ bruto: Number(lancada.valor_bruto), honor: Number(lancada.honor_valor), liq: Number(lancada.valor_liquido), parceria: await somaParceriaMulta(parcelaId), status: lancada.status },
     { bruto: 100, honor: 30, liq: 70, parceria: 15, status: 'pendente' });
   assert.equal((await um("SELECT COUNT(*) AS n FROM conta_corrente WHERE parcela_id = ? AND origem = 'multa'", [parcelaId])).n, 0);
   assert.match(msg(await multa(base)), /Já existe uma multa lançada/);
@@ -440,13 +452,14 @@ test('multa: lançar, editar, receber, repassar, desfazer e remover — ciclo co
   assert.equal((await repMulta({ tipo: 'cliente' })).status, 200);
   assert.equal(Number((await um("SELECT valor FROM conta_corrente WHERE parcela_id = ? AND origem = 'multa_rep_cli'", [parcelaId])).valor), 140);
   assert.match(msg(await repMulta({ tipo: 'cliente' })), /já registrado/);
-  assert.equal((await repMulta({ tipo: 'parceiro', conta_bancaria_id: F.contaParceiroId })).status, 200);
+  const parceriaIdMulta = await parceriaIdDaMulta(parcelaId);
+  assert.equal((await repMulta({ tipo: 'parceiro', parceria_id: parceriaIdMulta, conta_bancaria_id: F.contaParceiroId })).status, 200);
   assert.equal(Number((await um("SELECT valor FROM conta_corrente WHERE parcela_id = ? AND origem = 'multa_rep_par'", [parcelaId])).valor), 30);
 
   // não dá para desfazer o recebimento da multa com repasses feitos; desfaz os repasses e depois o recebimento
   assert.match(msg(await api().put(`/api/financeiro/parcela/${parcelaId}/multa/desfazer`).send({})), /Desfaça os repasses da multa/);
   assert.equal((await api().put(`/api/financeiro/parcela/${parcelaId}/multa/repasse/desfazer`).send({ tipo: 'cliente' })).status, 200);
-  assert.equal((await api().put(`/api/financeiro/parcela/${parcelaId}/multa/repasse/desfazer`).send({ tipo: 'parceiro' })).status, 200);
+  assert.equal((await api().put(`/api/financeiro/parcela/${parcelaId}/multa/repasse/desfazer`).send({ tipo: 'parceiro', parceria_id: parceriaIdMulta })).status, 200);
   assert.match(msg(await api().put(`/api/financeiro/parcela/${parcelaId}/multa/repasse/desfazer`).send({ tipo: 'cliente' })), /Não há repasse da multa ao cliente para desfazer/);
   assert.equal((await um("SELECT COUNT(*) AS n FROM conta_corrente WHERE parcela_id = ? AND origem IN ('multa_rep_cli','multa_rep_par')", [parcelaId])).n, 0);
 
@@ -521,7 +534,8 @@ async function acordoDaConsulta() {
   // Acordo bem identificável (valor e datas únicos) para os filtros não pegarem os dados dos outros testes
   const r = await api().post('/api/financeiro/processo/1/acordo').send({
     descricao: 'Acordo da consulta', valor_total: 7777.77, qtd_parcelas: 1, data_primeira: '2027-03-10',
-    parcelas: [{ numero: 1, vencimento: '2027-03-10', valor_bruto: 7777.77, honor_tipo: 'percent', honor_percentual: 20, parceria_pessoa_tipo: 'fisica', parceria_pessoa_id: F.parceiroId, parceria_tipo: 'percent', parceria_percentual: 25 }],
+    parcelas: [{ numero: 1, vencimento: '2027-03-10', valor_bruto: 7777.77, honor_tipo: 'percent', honor_percentual: 20,
+      parcerias: [{ pessoa_tipo: 'fisica', pessoa_id: F.parceiroId, tipo: 'percent', percentual: 25 }] }],
   });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   return (await um('SELECT id FROM acordo_parcela WHERE acordo_id = ?', [r.body.dados.id])).id;

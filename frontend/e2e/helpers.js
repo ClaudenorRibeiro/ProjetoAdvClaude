@@ -170,7 +170,7 @@ export async function prepararFinanceiro(request) {
     descricao, valor_total: 2000, qtd_parcelas: 2, data_primeira: '2026-01-05',
     beneficiario_cliente_tipo: 'fisica', beneficiario_cliente_id: F.cliente, beneficiario_cliente_conta_id: F.contaCliente,
     parcelas: [1, 2].map(n => ({ numero: n, vencimento: `2026-0${n}-05`, valor_bruto: 1000, honor_tipo: 'percent', honor_percentual: 30,
-      parceria_pessoa_tipo: 'fisica', parceria_pessoa_id: F.parceiro, parceria_tipo: 'percent', parceria_percentual: 50 })),
+      parcerias: [{ pessoa_tipo: 'fisica', pessoa_id: F.parceiro, tipo: 'percent', percentual: 50 }] })),
   })).id;
   F.parcelas = async (acordoId) => (await (await request.get(`${API}/financeiro/acordo/${acordoId}`, { headers: h })).json()).dados.parcelas;
   F.api = async (metodo, rota, data) => { const r = await request[metodo](`${API}${rota}`, { headers: h, data }); if (!r.ok()) throw new Error(`${rota}: ${r.status()} ${await r.text()}`); return (await r.json()).dados; };

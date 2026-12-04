@@ -195,7 +195,8 @@ export default function MenuAcoes({ itens = [], titulo = 'Mais ações' }) {
       )}
       {docCtx && (
         <ModalGerar ancoraTipo={docCtx.ancoraTipo} ancoraId={docCtx.ancoraId}
-          beneficiario={docCtx.beneficiario} onFechar={() => setDocCtx(null)} />
+          beneficiario={docCtx.beneficiario} destinatarioTipo={docCtx.destinatarioTipo} destinatarioId={docCtx.destinatarioId}
+          onFechar={() => setDocCtx(null)} />
       )}
     </>
   );

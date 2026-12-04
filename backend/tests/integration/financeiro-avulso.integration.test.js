@@ -31,6 +31,10 @@ async function sql(q, params = []) {
 const um = async (q, p) => (await sql(q, p))[0];
 const msg = (r) => String(r.body.mensagem || '');
 const binario = (res, cb) => { const p = []; res.on('data', c => p.push(c)); res.on('end', () => cb(null, Buffer.concat(p))); };
+// Agora pode haver mais de um parceiro por parcela (acordo_parcela_parceria); os testes que
+// repassam a "o parceiro" pegam o primeiro (só há um parceiro em cada cenário deste arquivo).
+const parceriaIdDaParcela = async (parcelaId) => (await um('SELECT id FROM acordo_parcela_parceria WHERE parcela_id = ? ORDER BY id LIMIT 1', [parcelaId]))?.id;
+const somaParceriaParcela = async (parcelaId) => Number((await um('SELECT COALESCE(SUM(valor),0) AS v FROM acordo_parcela_parceria WHERE parcela_id = ?', [parcelaId])).v);
 
 const mesesDepois = (data, n) => { const [a, m, d] = data.split('-').map(Number); const t = new Date(Date.UTC(a, m - 1 + n, d)); return t.toISOString().slice(0, 10); };
 
@@ -40,7 +44,7 @@ async function novoAvulso({ parceria = false, parcelas = 3, valor = 1000, primei
   const lista = Array.from({ length: parcelas }, (_, i) => ({
     numero: i + 1, vencimento: mesesDepois(primeira, i), valor_bruto: i === parcelas - 1 ? Math.round((valor - por * (parcelas - 1)) * 100) / 100 : por,
     honor_tipo: 'percent', honor_percentual: 30, multa_percentual: 10,
-    ...(parceria ? { parceria_pessoa_tipo: 'fisica', parceria_pessoa_id: F.parceiroId, parceria_tipo: 'percent', parceria_percentual: 50 } : {}),
+    parcerias: parceria ? [{ pessoa_tipo: 'fisica', pessoa_id: F.parceiroId, tipo: 'percent', percentual: 50 }] : [],
   }));
   const r = await api().post('/api/financeiro/processo/1/acordo').send({
     tipo: 'avulso', descricao: 'Honorários combinados à parte', valor_total: valor, qtd_parcelas: parcelas, data_primeira: primeira, parcelas: lista,
@@ -107,8 +111,8 @@ test('avulso: cria parcelado em 3 vezes; o servidor força honorário 100%, sem 
 test('avulso: receber entra UMA vez no extrato como "recebimento avulso"; não há repasse ao cliente; o parceiro recebe a parte dele', async () => {
   const { parcelas } = await novoAvulso({ parceria: true, parcelas: 2, valor: 1000 });
   const [primeira] = parcelas;
-  const ps = await um('SELECT parceria_valor, valor_liquido FROM acordo_parcela WHERE id = ?', [primeira]);
-  assert.deepEqual([Number(ps.parceria_valor), Number(ps.valor_liquido)], [250, 0]);       // 50% de R$ 500 (todo o valor é "honorário")
+  const ps = await um('SELECT valor_liquido FROM acordo_parcela WHERE id = ?', [primeira]);
+  assert.deepEqual([await somaParceriaParcela(primeira), Number(ps.valor_liquido)], [250, 0]);       // 50% de R$ 500 (todo o valor é "honorário")
   assert.equal((await receber(primeira)).status, 200);
   const entrada = await um("SELECT tipo, valor, descricao FROM conta_corrente WHERE parcela_id = ? AND origem = 'recebimento'", [primeira]);
   assert.deepEqual([entrada.tipo, Number(entrada.valor)], ['entrada', 500]);
@@ -119,7 +123,7 @@ test('avulso: receber entra UMA vez no extrato como "recebimento avulso"; não h
   const pend = (await api().get('/api/financeiro/repasses-pendentes')).body.dados.filter(x => Number(x.id) === primeira);
   assert.equal(pend.length, 1);                                                             // só falta o parceiro
 
-  const parceiro = await api().put(`/api/financeiro/parcela/${primeira}/repasse`).send({ tipo: 'parceiro', data: '2027-05-08', forma_id: F.formaAmbos, conta_financeira_id: F.contaBanco, conta_bancaria_id: F.contaParceiroId });
+  const parceiro = await api().put(`/api/financeiro/parcela/${primeira}/repasse`).send({ tipo: 'parceiro', parceria_id: await parceriaIdDaParcela(primeira), data: '2027-05-08', forma_id: F.formaAmbos, conta_financeira_id: F.contaBanco, conta_bancaria_id: F.contaParceiroId });
   assert.equal(parceiro.status, 200, JSON.stringify(parceiro.body));
   assert.equal(Number((await um("SELECT valor FROM conta_corrente WHERE parcela_id = ? AND origem = 'rep_parceiro'", [primeira])).valor), 250);
   assert.ok(!(await api().get('/api/financeiro/repasses-pendentes')).body.dados.some(x => Number(x.id) === primeira), 'ciclo concluído sai dos pendentes');
@@ -148,17 +152,19 @@ test('avulso: editar mantém honorário 100%, sem cliente e deixa trocar valor, 
     parcelas: [
       { id: parcelas[0], numero: 1, vencimento: '2027-05-05', valor_bruto: 300, honor_tipo: 'sem' },
       { id: parcelas[1], numero: 2, vencimento: '2027-06-05', valor_bruto: 400, honor_tipo: 'fixo', honor_valor: 1,
-        parceria_pessoa_tipo: 'fisica', parceria_pessoa_id: F.parceiroId, parceria_tipo: 'fixo', parceria_valor: 100 },
+        parcerias: [{ pessoa_tipo: 'fisica', pessoa_id: F.parceiroId, tipo: 'fixo', valor: 100 }] },
     ],
   };
   const r = await api().put(`/api/financeiro/acordo/${acordoId}`).send(corpo);
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  const linhas = await sql('SELECT valor_bruto, honor_tipo, honor_valor, valor_liquido, parceria_valor FROM acordo_parcela WHERE acordo_id = ? ORDER BY numero', [acordoId]);
-  assert.deepEqual(linhas.map(l => [Number(l.valor_bruto), l.honor_tipo, Number(l.honor_valor), Number(l.valor_liquido), l.parceria_valor === null ? null : Number(l.parceria_valor)]),
-    [[300, 'percent', 300, 0, null], [400, 'percent', 400, 0, 100]]);
+  const linhas = await sql('SELECT id, valor_bruto, honor_tipo, honor_valor, valor_liquido FROM acordo_parcela WHERE acordo_id = ? ORDER BY numero', [acordoId]);
+  assert.deepEqual(linhas.map(l => [Number(l.valor_bruto), l.honor_tipo, Number(l.honor_valor), Number(l.valor_liquido)]),
+    [[300, 'percent', 300, 0], [400, 'percent', 400, 0]]);
+  assert.deepEqual([await somaParceriaParcela(linhas[0].id), await somaParceriaParcela(linhas[1].id)], [0, 100]);
   assert.equal((await um('SELECT beneficiario_cliente_id AS c FROM acordo WHERE id = ?', [acordoId])).c, null);
   // parceria acima do valor da parcela continua recusada
-  const alta = await api().put(`/api/financeiro/acordo/${acordoId}`).send({ ...corpo, parcelas: [corpo.parcelas[0], { ...corpo.parcelas[1], parceria_valor: 401 }] });
+  const alta = await api().put(`/api/financeiro/acordo/${acordoId}`).send({ ...corpo, parcelas: [corpo.parcelas[0],
+    { ...corpo.parcelas[1], parcerias: [{ pessoa_tipo: 'fisica', pessoa_id: F.parceiroId, tipo: 'fixo', valor: 401 }] }] });
   assert.equal(alta.status, 422);
 });
 
@@ -208,7 +214,7 @@ test('consulta: origem "multa" lista as MULTAS por atraso (mesmos filtros), com 
   await sql('DELETE FROM acordo');
   const a1 = await api().post('/api/financeiro/processo/1/acordo').send({ valor_total: 1000, qtd_parcelas: 1, data_primeira: '2032-03-10',
     parcelas: [{ numero: 1, vencimento: '2032-03-10', valor_bruto: 1000, honor_tipo: 'percent', honor_percentual: 30,
-      parceria_pessoa_tipo: 'fisica', parceria_pessoa_id: F.parceiroId, parceria_tipo: 'percent', parceria_percentual: 50 }] });
+      parcerias: [{ pessoa_tipo: 'fisica', pessoa_id: F.parceiroId, tipo: 'percent', percentual: 50 }] }] });
   const parcela = (await um('SELECT id FROM acordo_parcela WHERE acordo_id = ?', [a1.body.dados.id])).id;
   const m = await api().post(`/api/financeiro/parcela/${parcela}/multa`).send({ percentual_juiz: 10, valor_bruto: 100, vencimento: '2032-04-10', repasse_cliente_habilitado: true, repasse_parceiro_habilitado: true });
   assert.equal(m.status, 201, JSON.stringify(m.body));
