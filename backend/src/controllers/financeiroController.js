@@ -399,6 +399,26 @@ function somarMeses(dataStr, n) {
   const dd = String(dia).padStart(2, '0');
   return `${base.getFullYear()}-${mm}-${dd}`;
 }
+// Soma dias corridos (usado no intervalo quinzenal e semanal). Em UTC para não variar por fuso.
+function somarDias(dataStr, n) {
+  const [y, m, d] = String(dataStr).slice(0, 10).split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + n));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+}
+// Próxima ocorrência (nunca anterior) do dia da semana alvo (1=segunda ... 5=sexta, igual Date.getUTCDay()).
+// Se a data já cair nesse dia, devolve ela mesma.
+function proximoDiaSemana(dataStr, diaAlvo) {
+  const [y, m, d] = String(dataStr).slice(0, 10).split('-').map(Number);
+  const atual = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  const diff = (diaAlvo - atual + 7) % 7;
+  return somarDias(dataStr, diff);
+}
+// Data da parcela de índice `i` (0 = primeira), conforme o intervalo escolhido no acordo.
+function dataDaParcela(dataPrimeira, i, intervaloTipo, intervaloDiaSemana) {
+  if (intervaloTipo === 'quinzenal') return somarDias(dataPrimeira, i * 15);
+  if (intervaloTipo === 'semanal') return somarDias(proximoDiaSemana(dataPrimeira, intervaloDiaSemana), i * 7);
+  return somarMeses(dataPrimeira, i); // 'mensal' (padrão) — igual ao comportamento de sempre
+}
 
 // Recalcula honorário, líquido e parceria de UMA parcela a partir dos campos crus.
 // Regra acordada: parceria incide sobre o HONORÁRIO (não sobre o bruto, não mexe no líquido do cliente).
@@ -651,6 +671,21 @@ async function listarAcordos(req, res) {
 // à parte que o cliente pagará depois; sem repasse ao cliente: o valor é todo do escritório, com parceria opcional).
 const TIPOS_ACORDO = ['acordo', 'alvara', 'avulso'];
 const lerTipoAcordo = (t) => (TIPOS_ACORDO.includes(t) ? t : 'acordo');
+// Intervalo entre as parcelas: mensal (padrão, mês de calendário), quinzenal (15 dias corridos)
+// ou semanal (7 em 7 dias, sempre no dia da semana escolhido — só dias úteis seg a sex).
+const TIPOS_INTERVALO = ['mensal', 'quinzenal', 'semanal'];
+const DIAS_SEMANA_VALIDOS = [1, 2, 3, 4, 5]; // 1=segunda ... 5=sexta (igual Date.getUTCDay())
+// Lê e valida intervalo_tipo/intervalo_dia_semana do corpo da requisição.
+// Devolve { intervaloTipo, intervaloDiaSemana } ou lança erro de validação.
+function lerIntervaloAcordo(corpo) {
+  const tipoBruto = corpo.intervalo_tipo;
+  const intervaloTipo = tipoBruto === undefined || tipoBruto === null || tipoBruto === '' ? 'mensal' : tipoBruto;
+  if (!TIPOS_INTERVALO.includes(intervaloTipo)) throw erroValidacaoFinanceiro('Intervalo das parcelas inválido.');
+  if (intervaloTipo !== 'semanal') return { intervaloTipo, intervaloDiaSemana: null };
+  const dia = parseInt(corpo.intervalo_dia_semana, 10);
+  if (!DIAS_SEMANA_VALIDOS.includes(dia)) throw erroValidacaoFinanceiro('Escolha o dia da semana (segunda a sexta) para o intervalo semanal.');
+  return { intervaloTipo, intervaloDiaSemana: dia };
+}
 const palavraDoTipo = (t) => (t === 'alvara' ? 'alvará' : t === 'avulso' ? 'recebimento avulso' : 'acordo');
 const rotuloDoTipo = (t) => (t === 'alvara' ? 'Alvará' : t === 'avulso' ? 'Avulso' : 'Acordo');
 // No avulso o servidor FORÇA o honorário em 100% (líquido do cliente = 0) e não aceita multa: o front não decide isso.
@@ -683,13 +718,14 @@ async function gerarPreviaParcelas(req, res) {
     const multaLida = lerPercentual(multa_percentual, 'A multa por atraso');
     if (multaLida.erro) return erro(res, multaLida.erro);
     const multaPct = previaAvulso ? null : multaLida.valor;
+    const { intervaloTipo, intervaloDiaSemana } = lerIntervaloAcordo(req.body);
 
     // Divide o total: todas iguais (round2) e a ÚLTIMA absorve a diferença de centavos
     const base = round2(total / qtd);
     const parcelas = [];
     for (let i = 0; i < qtd; i++) {
       const bruto = i === qtd - 1 ? round2(total - base * (qtd - 1)) : base;
-      const venc = await proximoDiaUtil(somarMeses(data_primeira, i));
+      const venc = await proximoDiaUtil(dataDaParcela(data_primeira, i, intervaloTipo, intervaloDiaSemana));
       const calc = calcularValoresParcela({
         valor_bruto: bruto, honor_tipo: 'percent', honor_percentual: pct,
       }, `Parcela ${i + 1}`);
@@ -732,14 +768,16 @@ async function criarAcordo(req, res) {
     await conn.beginTransaction();
     const destinoCliente = await resolverClientePadrao(conn, beneficiario_cliente_tipo, beneficiario_cliente_id, beneficiario_cliente_conta_id);
     const contaFinanceiraId = await resolverContaFinanceiraOpcional(conn, req.body.conta_financeira_id);
+    const { intervaloTipo, intervaloDiaSemana } = lerIntervaloAcordo(req.body);
     const [a] = await conn.execute(
       `INSERT INTO acordo (processo_id, tipo, descricao, valor_total, qtd_parcelas, data_primeira, criado_por,
-        beneficiario_cliente_tipo, beneficiario_cliente_id, beneficiario_cliente_conta_id, conta_financeira_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        beneficiario_cliente_tipo, beneficiario_cliente_id, beneficiario_cliente_conta_id, conta_financeira_id,
+        intervalo_tipo, intervalo_dia_semana)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [processoId, tipoAcordo, descricao || null, round2(valor_total), parseInt(qtd_parcelas, 10) || parcelas.length,
        data_primeira || parcelas[0].vencimento, req.usuario.id,
        destinoCliente ? destinoCliente.tipo : null, destinoCliente ? destinoCliente.pessoaId : null, destinoCliente ? destinoCliente.contaId : null,
-       contaFinanceiraId]
+       contaFinanceiraId, intervaloTipo, intervaloDiaSemana]
     );
     const acordoId = a.insertId;
     await inserirParcelas(conn, acordoId, parcelas, req.usuario.id, valor_total, destinoCliente);
@@ -939,6 +977,7 @@ async function atualizarAcordo(req, res) {
     // O objeto é reconstruído com os dados do formulário (resolverClientePadrao devolve tipo da PESSOA, nunca o da conta).
     const destinoCliente = await resolverClientePadrao(conn, beneficiario_cliente_tipo, beneficiario_cliente_id, beneficiario_cliente_conta_id);
     const contaFinanceiraId = await resolverContaFinanceiraOpcional(conn, req.body.conta_financeira_id);
+    const { intervaloTipo, intervaloDiaSemana } = lerIntervaloAcordo(req.body);
 
     // Recalcula e valida TODAS as parcelas antes de gravar qualquer coisa — inclusive que a
     // soma dos valores brutos bate EXATAMENTE com o valor total informado para o acordo.
@@ -952,11 +991,13 @@ async function atualizarAcordo(req, res) {
     await conn.execute(
       `UPDATE acordo SET descricao = ?, valor_total = ?, qtd_parcelas = ?, data_primeira = ?,
               beneficiario_cliente_tipo=?, beneficiario_cliente_id=?, beneficiario_cliente_conta_id=?, conta_financeira_id=?,
+              intervalo_tipo=?, intervalo_dia_semana=?,
               alterado_por = ?, alterado_em = NOW() WHERE id = ?`,
       [descricao || null, round2(valor_total), parseInt(qtd_parcelas, 10) || parcelas.length,
        data_primeira || parcelas[0].vencimento,
        destinoCliente ? destinoCliente.tipo : null, destinoCliente ? destinoCliente.pessoaId : null,
-       destinoCliente ? destinoCliente.contaId : null, contaFinanceiraId, req.usuario.id, id]
+       destinoCliente ? destinoCliente.contaId : null, contaFinanceiraId,
+       intervaloTipo, intervaloDiaSemana, req.usuario.id, id]
     );
 
     // Diff das parcelas — MANTÉM os IDs p/ preservar o histórico de cada parcela.

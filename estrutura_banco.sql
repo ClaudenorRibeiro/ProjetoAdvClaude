@@ -79,6 +79,8 @@ CREATE TABLE `acordo` (
   `beneficiario_cliente_id` int DEFAULT NULL,
   `beneficiario_cliente_conta_id` int DEFAULT NULL,
   `conta_financeira_id` int DEFAULT NULL COMMENT 'conta do escritorio onde o reu deve pagar/depositar (informativo; pre-preenche a conta ao lancar o recebimento de cada parcela)',
+  `intervalo_tipo` varchar(10) NOT NULL DEFAULT 'mensal' COMMENT 'mensal | quinzenal | semanal -- usado ao gerar as parcelas e ao ajustar as proximas quando uma data e editada na mao',
+  `intervalo_dia_semana` tinyint DEFAULT NULL COMMENT '1=segunda ... 5=sexta; preenchido só quando intervalo_tipo=semanal',
   `status` varchar(20) NOT NULL DEFAULT 'ativo',
   `criado_por` int DEFAULT NULL,
   `criado_em` datetime DEFAULT CURRENT_TIMESTAMP,

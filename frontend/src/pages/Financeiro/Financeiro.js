@@ -39,6 +39,42 @@ function parceriaDaParcela(p) {
   return round2(honorDaParcela(p) * (Number(p.parceria_percentual) || 0) / 100);
 }
 
+// Ajuste automático das datas das parcelas, usado ao editar uma data na mão (ModalAcordo).
+// Mesma regra usada na geração (backend): mensal soma 1 mês de calendário, quinzenal soma 15
+// dias corridos, semanal sempre cai no dia da semana escolhido (1=segunda ... 5=sexta).
+function somarDiasData(dataIso, n) {
+  const [y, m, d] = String(dataIso).slice(0, 10).split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + n));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`;
+}
+function somarMesesData(dataIso, n) {
+  const [y, m, d] = String(dataIso).slice(0, 10).split('-').map(Number);
+  const base = new Date(y, (m - 1) + n, 1);
+  const ultimoDia = new Date(base.getFullYear(), base.getMonth() + 1, 0).getDate();
+  const dia = Math.min(d, ultimoDia);
+  return `${base.getFullYear()}-${String(base.getMonth() + 1).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
+}
+// Próxima ocorrência do dia da semana alvo que seja ESTRITAMENTE depois da data dada (nunca igual/antes).
+function proximoDiaSemanaEstrito(dataIso, diaAlvo) {
+  const candidato = somarDiasData(dataIso, 1);
+  const [y, m, d] = candidato.split('-').map(Number);
+  const atual = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  const diff = (Number(diaAlvo) - atual + 7) % 7;
+  return somarDiasData(candidato, diff);
+}
+// Ajusta uma data pro dia da semana escolhido: se já cair nele, mantém; senão avança pro próximo.
+function ajustarAoDiaSemana(dataIso, diaAlvo) {
+  const [y, m, d] = String(dataIso).slice(0, 10).split('-').map(Number);
+  const atual = new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+  if (atual === Number(diaAlvo)) return dataIso;
+  return proximoDiaSemanaEstrito(somarDiasData(dataIso, -1), diaAlvo);
+}
+function proximaDataParcela(dataAnterior, intervaloTipo, intervaloDiaSemana) {
+  if (intervaloTipo === 'quinzenal') return somarDiasData(dataAnterior, 15);
+  if (intervaloTipo === 'semanal') return proximoDiaSemanaEstrito(dataAnterior, intervaloDiaSemana);
+  return somarMesesData(dataAnterior, 1); // 'mensal' (padrão)
+}
+
 // Agrupamento do "Saldo" do extrato (coluna que só aparece na última linha de cada grupo).
 // Datas são comparadas pelo prefixo YYYY-MM-DD (sem hora/fuso) para não variar por timezone.
 function dataIsoDia(valor) {
@@ -1918,7 +1954,7 @@ export function ModalAcordo({ processoId, acordoId, tipo, onFechar, descricaoIni
   const tipoLabel = rotuloTipoAcordo(tipoAcordo);
   const avulso = tipoAcordo === 'avulso';   // recebimento avulso: tudo é do escritório (honorário 100%), sem cliente beneficiário e sem multa
   // descricaoInicial: pré-preenche a descrição (usado quando o acordo é aberto a partir do "Registrar Ata")
-  const [cab, setCab] = useState({ descricao: descricaoInicial || '', valor_total: '', qtd_parcelas: '', data_primeira: '', honor_percentual: 30, multa_percentual: '' });
+  const [cab, setCab] = useState({ descricao: descricaoInicial || '', valor_total: '', qtd_parcelas: '', data_primeira: '', honor_percentual: 30, multa_percentual: '', intervalo_tipo: 'mensal', intervalo_dia_semana: '' });
   const [parcelas, setParcelas] = useState([]);
   const [gerando, setGerando] = useState(false);
   const [salvando, setSalvando] = useState(false);
@@ -1997,6 +2033,7 @@ export function ModalAcordo({ processoId, acordoId, tipo, onFechar, descricaoIni
           descricao: data.dados.descricao || '', valor_total: numeroParaMascaraMoeda(data.dados.valor_total),
           qtd_parcelas: soNumeroParcelas(data.dados.qtd_parcelas), data_primeira: String(data.dados.data_primeira).slice(0, 10),
           honor_percentual: 30, multa_percentual: '',
+          intervalo_tipo: data.dados.intervalo_tipo || 'mensal', intervalo_dia_semana: data.dados.intervalo_dia_semana || '',
         });
         setParcelas(data.dados.parcelas.map(p => ({
           ...p,
@@ -2015,6 +2052,7 @@ export function ModalAcordo({ processoId, acordoId, tipo, onFechar, descricaoIni
     if (parseMoeda(cab.valor_total) <= 0) return toast.error('Informe o valor total');
     if (!cab.qtd_parcelas || Number(cab.qtd_parcelas) < 1) return toast.error('Informe a quantidade de parcelas');
     if (!cab.data_primeira) return toast.error('Informe a data da primeira parcela');
+    if (cab.intervalo_tipo === 'semanal' && !cab.intervalo_dia_semana) return toast.error('Escolha o dia da semana das parcelas');
 
     // Avisa se a 1ª parcela está com data retroativa (antes de hoje)
     const hoje = hojeLocal();
@@ -2038,6 +2076,7 @@ export function ModalAcordo({ processoId, acordoId, tipo, onFechar, descricaoIni
         valor_total: parseMoeda(cab.valor_total), qtd_parcelas: cab.qtd_parcelas,
         data_primeira: cab.data_primeira, honor_percentual: avulso ? 100 : cab.honor_percentual, multa_percentual: avulso ? '' : cab.multa_percentual,
         tipo: tipoAcordo,
+        intervalo_tipo: cab.intervalo_tipo, intervalo_dia_semana: cab.intervalo_tipo === 'semanal' ? cab.intervalo_dia_semana : undefined,
       });
       // backend devolve números → converte campos de moeda p/ string mascarada nos inputs
       if (data.ok) setParcelas(data.dados.parcelas.map(p => ({
@@ -2054,6 +2093,25 @@ export function ModalAcordo({ processoId, acordoId, tipo, onFechar, descricaoIni
   // Atualiza um campo da parcela (sem recálculo: os valores derivados são computados na renderização)
   function setParc(i, campo, valor) {
     setParcelas(arr => arr.map((p, idx) => idx === i ? { ...p, [campo]: valor } : p));
+  }
+
+  // Editar a data de UMA parcela ajusta sozinho as PRÓXIMAS (nunca as anteriores), encadeando
+  // pelo intervalo escolhido no acordo (mensal/quinzenal/semanal). Parcela já recebida não muda,
+  // mas sua data continua valendo como referência para continuar a conta nas de depois dela.
+  function setVencimento(i, novaDataBruta) {
+    if (!novaDataBruta) { setParc(i, 'vencimento', novaDataBruta); return; }
+    const semanal = cab.intervalo_tipo === 'semanal';
+    const novaData = semanal ? ajustarAoDiaSemana(novaDataBruta, cab.intervalo_dia_semana) : novaDataBruta;
+    setParcelas(arr => {
+      let ancora = novaData;
+      return arr.map((p, idx) => {
+        if (idx < i) return p;
+        if (idx === i) return { ...p, vencimento: novaData };
+        if (p.status === 'pago') { ancora = p.vencimento; return p; }
+        ancora = proximaDataParcela(ancora, cab.intervalo_tipo, cab.intervalo_dia_semana);
+        return { ...p, vencimento: ancora };
+      });
+    });
   }
 
   // Edição manual do Bruto de UMA parcela: o valor total do acordo é soberano.
@@ -2089,6 +2147,7 @@ export function ModalAcordo({ processoId, acordoId, tipo, onFechar, descricaoIni
 
   function salvar() {
     if (!parcelas.length) return toast.error('Gere as parcelas primeiro');
+    if (cab.intervalo_tipo === 'semanal' && !cab.intervalo_dia_semana) return toast.error('Escolha o dia da semana das parcelas');
     // Trava (A): honorário fixo não pode passar do bruto da parcela
     const excede = parcelas.find(p => p.honor_tipo === 'fixo' && parseMoeda(p.honor_valor) > parseMoeda(p.valor_bruto));
     if (excede) return toast.error(`Parcela ${excede.numero}: o honorário (${formatarMoeda(parseMoeda(excede.honor_valor))}) não pode ser maior que o bruto (${formatarMoeda(parseMoeda(excede.valor_bruto))}).`);
@@ -2127,6 +2186,7 @@ export function ModalAcordo({ processoId, acordoId, tipo, onFechar, descricaoIni
       beneficiario_cliente_tipo: avulso ? null : (beneficiarioTipo || null), beneficiario_cliente_id: avulso ? null : (beneficiarioId || null),
       beneficiario_cliente_conta_id: avulso ? null : (contaBeneficiarioId || null),
       conta_financeira_id: contaFinanceiraId || null,
+      intervalo_tipo: cab.intervalo_tipo, intervalo_dia_semana: cab.intervalo_tipo === 'semanal' ? cab.intervalo_dia_semana : null,
     };
     try {
       if (acordoId) await financeiroAPI.atualizarAcordo(acordoId, payload);
@@ -2162,6 +2222,27 @@ export function ModalAcordo({ processoId, acordoId, tipo, onFechar, descricaoIni
               <input aria-label="1ª parcela" type="date" className="form-control" value={cab.data_primeira}
                 onChange={e => setC('data_primeira', e.target.value)} />
             </div>
+            <div className="form-group">
+              <label className="form-label">Intervalo das parcelas</label>
+              <select aria-label="Intervalo das parcelas" className="form-control" value={cab.intervalo_tipo}
+                onChange={e => setC('intervalo_tipo', e.target.value)}>
+                <option value="mensal">Mensal</option>
+                <option value="quinzenal">Quinzenal</option>
+                <option value="semanal">Semanal</option>
+              </select>
+            </div>
+            {cab.intervalo_tipo === 'semanal' && <div className="form-group">
+              <label className="form-label">Dia da semana *</label>
+              <select aria-label="Dia da semana" className="form-control" value={cab.intervalo_dia_semana}
+                onChange={e => setC('intervalo_dia_semana', e.target.value)}>
+                <option value="">— Escolha —</option>
+                <option value="1">Segunda</option>
+                <option value="2">Terça</option>
+                <option value="3">Quarta</option>
+                <option value="4">Quinta</option>
+                <option value="5">Sexta</option>
+              </select>
+            </div>}
             {!avulso && <div className="form-group">
               <label className="form-label">Honorário padrão (%)</label>
               <input aria-label="Honorário padrão (%)" type="number" step="0.01" min="0" max="100" className="form-control" value={cab.honor_percentual}
@@ -2228,7 +2309,7 @@ export function ModalAcordo({ processoId, acordoId, tipo, onFechar, descricaoIni
                 <thead>
                   <tr>
                     <th>#</th><th>Vencimento</th><th>Bruto</th>{!avulso && <><th>Honor.</th>
-                    <th>%/Valor</th><th>Líquido</th></>}<th>Parceria</th><th>Obs</th>
+                    <th>%/Valor</th><th>Honorário</th><th>Líquido</th></>}<th>Parceria</th><th>Obs</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2239,7 +2320,7 @@ export function ModalAcordo({ processoId, acordoId, tipo, onFechar, descricaoIni
                       <td>{p.numero || i + 1}{parcelaRecebida && <span title="Parcela recebida: não pode ser alterada" style={{ marginLeft: 5 }}>🔒</span>}</td>
                       <td>
                         <input aria-label={`Vencimento da parcela ${p.numero || i + 1}`} type="date" className="form-control" style={{ minWidth: '140px', padding: '4px 6px' }}
-                          value={p.vencimento} disabled={parcelaRecebida} onChange={e => setParc(i, 'vencimento', e.target.value)} />
+                          value={p.vencimento} disabled={parcelaRecebida} onChange={e => setVencimento(i, e.target.value)} />
                       </td>
                       <td>
                         <input aria-label={`Valor bruto da parcela ${p.numero || i + 1}`} type="text" inputMode="numeric" className="form-control" style={{ width: '110px', padding: '4px 6px' }}
@@ -2275,6 +2356,7 @@ export function ModalAcordo({ processoId, acordoId, tipo, onFechar, descricaoIni
                         )}
                         {p.honor_tipo === 'sem' && <span style={{ color: '#5b6472' }}>—</span>}
                       </td>
+                      <td style={{ whiteSpace: 'nowrap' }}>{formatarMoeda(honorDaParcela(p))}</td>
                       <td style={{ whiteSpace: 'nowrap' }}>{formatarMoeda(liquidoDaParcela(p))}</td>
                       </>)}
                       <td>
