@@ -134,11 +134,6 @@ CREATE TABLE `acordo_parcela` (
   `honor_valor` decimal(15,2) NOT NULL DEFAULT '0.00',
   `valor_liquido` decimal(15,2) NOT NULL DEFAULT '0.00',
   `observacao` varchar(300) DEFAULT NULL,
-  `parceria_pessoa_tipo` varchar(20) DEFAULT NULL,
-  `parceria_pessoa_id` int DEFAULT NULL,
-  `parceria_tipo` varchar(10) DEFAULT NULL,
-  `parceria_percentual` decimal(5,2) DEFAULT NULL,
-  `parceria_valor` decimal(15,2) DEFAULT NULL,
   `multa_percentual` decimal(5,2) DEFAULT NULL,
   `status` varchar(15) NOT NULL DEFAULT 'pendente',
   `recebido_em` date DEFAULT NULL,
@@ -156,40 +151,60 @@ CREATE TABLE `acordo_parcela` (
   `repasse_cliente_destino_tipo` varchar(15) DEFAULT NULL,
   `repasse_cliente_destino_snapshot` longtext,
   `repasse_cliente_observacao` text,
-  `repasse_parceiro_em` date DEFAULT NULL,
-  `repasse_parceiro_forma_id` int DEFAULT NULL,
-  `repasse_parceiro_conta_financeira_id` int DEFAULT NULL,
-  `repasse_parceiro_instituicao_destino_id` int DEFAULT NULL,
-  `repasse_parceiro_conta_id` int DEFAULT NULL,
-  `repasse_parceiro_destino_tipo` varchar(15) DEFAULT NULL,
-  `repasse_parceiro_destino_snapshot` longtext,
-  `repasse_parceiro_observacao` text,
   `repasse_cliente_por` int DEFAULT NULL,
-  `repasse_parceiro_por` int DEFAULT NULL,
   PRIMARY KEY (`id`),
   KEY `acordo_id` (`acordo_id`),
   KEY `fk_parcela_receb_forma` (`recebimento_forma_id`),
   KEY `fk_parcela_repcli_forma` (`repasse_cliente_forma_id`),
-  KEY `fk_parcela_reppar_forma` (`repasse_parceiro_forma_id`),
   KEY `fk_parcela_repcli_por` (`repasse_cliente_por`),
-  KEY `fk_parcela_reppar_por` (`repasse_parceiro_por`),
   KEY `idx_parcela_vencimento` (`vencimento`),
   KEY `idx_ap_receb_conta_financeira` (`recebimento_conta_financeira_id`),
   KEY `idx_ap_repcli_conta_financeira` (`repasse_cliente_conta_financeira_id`),
-  KEY `idx_ap_reppar_conta_financeira` (`repasse_parceiro_conta_financeira_id`),
   KEY `idx_ap_receb_instituicao_origem` (`recebimento_instituicao_origem_id`),
   KEY `idx_ap_repcli_instituicao_destino` (`repasse_cliente_instituicao_destino_id`),
-  KEY `idx_ap_reppar_instituicao_destino` (`repasse_parceiro_instituicao_destino_id`),
   CONSTRAINT `fk_ap_receb_conta_financeira` FOREIGN KEY (`recebimento_conta_financeira_id`) REFERENCES `conta_financeira` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_ap_repcli_conta_financeira` FOREIGN KEY (`repasse_cliente_conta_financeira_id`) REFERENCES `conta_financeira` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `fk_ap_reppar_conta_financeira` FOREIGN KEY (`repasse_parceiro_conta_financeira_id`) REFERENCES `conta_financeira` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_parcela_acordo` FOREIGN KEY (`acordo_id`) REFERENCES `acordo` (`id`) ON DELETE CASCADE,
   CONSTRAINT `fk_parcela_receb_forma` FOREIGN KEY (`recebimento_forma_id`) REFERENCES `forma_pagamento` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_parcela_repcli_forma` FOREIGN KEY (`repasse_cliente_forma_id`) REFERENCES `forma_pagamento` (`id`) ON DELETE SET NULL,
-  CONSTRAINT `fk_parcela_repcli_por` FOREIGN KEY (`repasse_cliente_por`) REFERENCES `usuarios` (`id`) ON DELETE SET NULL,
-  CONSTRAINT `fk_parcela_reppar_forma` FOREIGN KEY (`repasse_parceiro_forma_id`) REFERENCES `forma_pagamento` (`id`) ON DELETE SET NULL,
-  CONSTRAINT `fk_parcela_reppar_por` FOREIGN KEY (`repasse_parceiro_por`) REFERENCES `usuarios` (`id`) ON DELETE SET NULL
+  CONSTRAINT `fk_parcela_repcli_por` FOREIGN KEY (`repasse_cliente_por`) REFERENCES `usuarios` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB AUTO_INCREMENT=194 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+--
+-- Table structure for table `acordo_parcela_parceria`
+--
+
+DROP TABLE IF EXISTS `acordo_parcela_parceria`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `acordo_parcela_parceria` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `parcela_id` int NOT NULL,
+  `pessoa_tipo` varchar(20) NOT NULL,
+  `pessoa_id` int NOT NULL,
+  `tipo` varchar(10) NOT NULL DEFAULT 'percent',
+  `percentual` decimal(5,2) DEFAULT NULL,
+  `valor` decimal(15,2) NOT NULL DEFAULT '0.00',
+  `repasse_em` date DEFAULT NULL,
+  `repasse_forma_id` int DEFAULT NULL,
+  `repasse_por` int DEFAULT NULL,
+  `repasse_conta_financeira_id` int DEFAULT NULL,
+  `repasse_conta_id` int DEFAULT NULL,
+  `repasse_destino_tipo` varchar(15) DEFAULT NULL,
+  `repasse_destino_snapshot` longtext,
+  `repasse_observacao` text,
+  `criado_em` datetime DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_app_parcela` (`parcela_id`),
+  KEY `idx_app_forma` (`repasse_forma_id`),
+  KEY `idx_app_por` (`repasse_por`),
+  KEY `idx_app_conta_financeira` (`repasse_conta_financeira_id`),
+  CONSTRAINT `fk_app_parcela` FOREIGN KEY (`parcela_id`) REFERENCES `acordo_parcela` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_app_forma` FOREIGN KEY (`repasse_forma_id`) REFERENCES `forma_pagamento` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_app_por` FOREIGN KEY (`repasse_por`) REFERENCES `usuarios` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_app_conta_financeira` FOREIGN KEY (`repasse_conta_financeira_id`) REFERENCES `conta_financeira` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Um ou mais parceiros por parcela (substitui as colunas parceria_*/repasse_parceiro_* que a acordo_parcela tinha antes, quando só cabia um parceiro).';
+/*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -213,11 +228,6 @@ CREATE TABLE `acordo_parcela_multa` (
   `repasse_cliente_tipo` varchar(10) DEFAULT NULL,
   `repasse_cliente_pessoa_id` int DEFAULT NULL,
   `repasse_cliente_conta_id` int DEFAULT NULL,
-  `parceria_pessoa_tipo` varchar(20) DEFAULT NULL,
-  `parceria_pessoa_id` int DEFAULT NULL,
-  `parceria_tipo` varchar(10) DEFAULT NULL,
-  `parceria_percentual` decimal(5,2) DEFAULT NULL,
-  `parceria_valor` decimal(15,2) DEFAULT NULL,
   `repasse_parceiro_habilitado` tinyint(1) NOT NULL DEFAULT '0',
   `status` varchar(15) NOT NULL DEFAULT 'pendente',
   `recebido_em` date DEFAULT NULL,
@@ -231,26 +241,15 @@ CREATE TABLE `acordo_parcela_multa` (
   `repasse_cliente_destino_snapshot` longtext,
   `repasse_cliente_observacao` text,
   `repasse_cliente_por` int DEFAULT NULL,
-  `repasse_parceiro_em` date DEFAULT NULL,
-  `repasse_parceiro_forma_id` int DEFAULT NULL,
-  `repasse_parceiro_conta_financeira_id` int DEFAULT NULL,
-  `repasse_parceiro_conta_id` int DEFAULT NULL,
-  `repasse_parceiro_destino_tipo` varchar(15) DEFAULT NULL,
-  `repasse_parceiro_destino_snapshot` longtext,
-  `repasse_parceiro_observacao` text,
-  `repasse_parceiro_por` int DEFAULT NULL,
   `criado_por` int DEFAULT NULL,
   `criado_em` datetime DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uq_multa_parcela` (`parcela_id`),
   KEY `fk_multa_receb_forma` (`recebimento_forma_id`),
   KEY `fk_multa_repcli_forma` (`repasse_cliente_forma_id`),
-  KEY `fk_multa_reppar_forma` (`repasse_parceiro_forma_id`),
   KEY `fk_multa_repcli_por` (`repasse_cliente_por`),
-  KEY `fk_multa_reppar_por` (`repasse_parceiro_por`),
   KEY `idx_multa_receb_conta_financeira` (`recebimento_conta_financeira_id`),
   KEY `idx_multa_repcli_conta_financeira` (`repasse_cliente_conta_financeira_id`),
-  KEY `idx_multa_reppar_conta_financeira` (`repasse_parceiro_conta_financeira_id`),
   KEY `fk_multa_criado_por` (`criado_por`),
   CONSTRAINT `fk_multa_criado_por` FOREIGN KEY (`criado_por`) REFERENCES `usuarios` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_multa_parcela` FOREIGN KEY (`parcela_id`) REFERENCES `acordo_parcela` (`id`) ON DELETE CASCADE,
@@ -258,11 +257,45 @@ CREATE TABLE `acordo_parcela_multa` (
   CONSTRAINT `fk_multa_receb_forma` FOREIGN KEY (`recebimento_forma_id`) REFERENCES `forma_pagamento` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_multa_repcli_conta_financeira` FOREIGN KEY (`repasse_cliente_conta_financeira_id`) REFERENCES `conta_financeira` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_multa_repcli_forma` FOREIGN KEY (`repasse_cliente_forma_id`) REFERENCES `forma_pagamento` (`id`) ON DELETE SET NULL,
-  CONSTRAINT `fk_multa_repcli_por` FOREIGN KEY (`repasse_cliente_por`) REFERENCES `usuarios` (`id`) ON DELETE SET NULL,
-  CONSTRAINT `fk_multa_reppar_conta_financeira` FOREIGN KEY (`repasse_parceiro_conta_financeira_id`) REFERENCES `conta_financeira` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `fk_multa_reppar_forma` FOREIGN KEY (`repasse_parceiro_forma_id`) REFERENCES `forma_pagamento` (`id`) ON DELETE SET NULL,
-  CONSTRAINT `fk_multa_reppar_por` FOREIGN KEY (`repasse_parceiro_por`) REFERENCES `usuarios` (`id`) ON DELETE SET NULL
+  CONSTRAINT `fk_multa_repcli_por` FOREIGN KEY (`repasse_cliente_por`) REFERENCES `usuarios` (`id`) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+--
+-- Table structure for table `acordo_parcela_multa_parceria`
+--
+
+DROP TABLE IF EXISTS `acordo_parcela_multa_parceria`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `acordo_parcela_multa_parceria` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `multa_id` int NOT NULL,
+  `pessoa_tipo` varchar(20) NOT NULL,
+  `pessoa_id` int NOT NULL,
+  `tipo` varchar(10) NOT NULL DEFAULT 'percent',
+  `percentual` decimal(5,2) DEFAULT NULL,
+  `valor` decimal(15,2) NOT NULL DEFAULT '0.00',
+  `habilitado` tinyint(1) NOT NULL DEFAULT '1' COMMENT 'repasse ao parceiro habilitado para ESTA multa (mesma trava que repasse_parceiro_habilitado tinha antes)',
+  `repasse_em` date DEFAULT NULL,
+  `repasse_forma_id` int DEFAULT NULL,
+  `repasse_por` int DEFAULT NULL,
+  `repasse_conta_financeira_id` int DEFAULT NULL,
+  `repasse_conta_id` int DEFAULT NULL,
+  `repasse_destino_tipo` varchar(15) DEFAULT NULL,
+  `repasse_destino_snapshot` longtext,
+  `repasse_observacao` text,
+  `criado_em` datetime DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `idx_amp_multa` (`multa_id`),
+  KEY `idx_amp_forma` (`repasse_forma_id`),
+  KEY `idx_amp_por` (`repasse_por`),
+  KEY `idx_amp_conta_financeira` (`repasse_conta_financeira_id`),
+  CONSTRAINT `fk_amp_multa` FOREIGN KEY (`multa_id`) REFERENCES `acordo_parcela_multa` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `fk_amp_forma` FOREIGN KEY (`repasse_forma_id`) REFERENCES `forma_pagamento` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_amp_por` FOREIGN KEY (`repasse_por`) REFERENCES `usuarios` (`id`) ON DELETE SET NULL,
+  CONSTRAINT `fk_amp_conta_financeira` FOREIGN KEY (`repasse_conta_financeira_id`) REFERENCES `conta_financeira` (`id`) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Um ou mais parceiros por multa (mesma lógica da acordo_parcela_parceria, para a multa por atraso).';
+/*!40101 SET character_set_client = @saved_cs_client */;
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
@@ -835,6 +868,7 @@ CREATE TABLE `conta_corrente` (
   `tipo` varchar(10) NOT NULL,
   `valor` decimal(15,2) NOT NULL,
   `origem` varchar(20) NOT NULL DEFAULT 'manual',
+  `parceria_id` int DEFAULT NULL COMMENT 'so quando origem = rep_parceiro ou rep_multa_parceiro: qual parceiro (acordo_parcela_parceria.id ou acordo_parcela_multa_parceria.id, conforme a origem) -- necessario pois agora pode haver mais de um parceiro na mesma parcela/multa. Sem FK declarada: referencia polimorfica, igual outros casos do sistema.',
   `usuario_id` int NOT NULL,
   `conta_financeira_id` int DEFAULT NULL,
   `criado_em` datetime DEFAULT CURRENT_TIMESTAMP,
@@ -843,6 +877,7 @@ CREATE TABLE `conta_corrente` (
   KEY `parcela_id` (`parcela_id`),
   KEY `usuario_id` (`usuario_id`),
   KEY `idx_cc_conta_financeira` (`conta_financeira_id`),
+  KEY `idx_cc_parceria` (`parceria_id`),
   CONSTRAINT `fk_cc_conta_financeira` FOREIGN KEY (`conta_financeira_id`) REFERENCES `conta_financeira` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `fk_cc_parcela` FOREIGN KEY (`parcela_id`) REFERENCES `acordo_parcela` (`id`) ON DELETE SET NULL,
   CONSTRAINT `fk_cc_processo` FOREIGN KEY (`processo_id`) REFERENCES `tblproc` (`id`) ON DELETE CASCADE,

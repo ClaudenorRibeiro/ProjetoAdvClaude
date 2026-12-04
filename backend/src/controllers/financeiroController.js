@@ -69,11 +69,12 @@ async function conferirParcelasEntrada(parcelas) {
     if (venc.erro) return { erro: venc.erro, status: 400 };
     const mul = lerPercentual(p.multa_percentual, `${rotulo}: a multa`);
     if (mul.erro) return { erro: mul.erro, status: 400 };
-    if (p.parceria_pessoa_id) {
-      if (!tiposPessoa.has(p.parceria_pessoa_tipo)) return { erro: `${rotulo}: tipo de parceiro inválido`, status: 400 };
-      const idPar = inteiroEstrito(p.parceria_pessoa_id, { rotulo: 'Parceiro' });
+    for (const parc of (Array.isArray(p.parcerias) ? p.parcerias : [])) {
+      if (!parc || !parc.pessoa_id) continue;
+      if (!tiposPessoa.has(parc.pessoa_tipo)) return { erro: `${rotulo}: tipo de parceiro inválido`, status: 400 };
+      const idPar = inteiroEstrito(parc.pessoa_id, { rotulo: 'Parceiro' });
       if (idPar.erro) return { erro: `${rotulo}: ${idPar.erro}`, status: 400 };
-      const [achou] = await pool.execute(`SELECT id FROM ${tabelaPessoa(p.parceria_pessoa_tipo)} WHERE id = ?`, [idPar.valor]);
+      const [achou] = await pool.execute(`SELECT id FROM ${tabelaPessoa(parc.pessoa_tipo)} WHERE id = ?`, [idPar.valor]);
       if (!achou.length) return { erro: `${rotulo}: parceiro não encontrado`, status: 404 };
     }
   }
@@ -450,26 +451,8 @@ function calcularValoresParcela(p, rotulo = 'A parcela') {
   if (honorValor > bruto) honorValor = bruto;          // honorário nunca passa do bruto
   const liquido = round2(bruto - honorValor);
 
-  // Parceria opcional (só quando há pessoa selecionada)
-  const temParceria = !!p.parceria_pessoa_id;
-  const parcTipo = temParceria ? (['percent', 'fixo'].includes(p.parceria_tipo) ? p.parceria_tipo : 'percent') : null;
-  let parcPct = null;
-  let parcValor = null;
-  if (temParceria) {
-    if (parcTipo === 'fixo') {
-      const pv = p.parceria_valor === undefined || p.parceria_valor === null || p.parceria_valor === '' ? { valor: 0 } : lerDinheiro(p.parceria_valor, 'Valor da parceria', { permiteZero: true });
-      if (pv.erro) throw erroValidacaoFinanceiro(`${rotulo}: o valor da parceria é inválido.`);
-      parcValor = round2(pv.valor);
-      if (parcValor > honorValor) {
-        throw erroValidacaoFinanceiro(`${rotulo}: a parceria (${fmtReal(parcValor)}) não pode ser maior que o honorário desta parcela (${fmtReal(honorValor)}).`);
-      }
-    } else {
-      const ppLido = lerPercentual(p.parceria_percentual, 'O percentual de parceria');
-      if (ppLido.erro) throw erroValidacaoFinanceiro(`${rotulo}: o percentual de parceria deve estar entre 0 e 100.`);
-      parcPct = ppLido.valor || 0;
-      parcValor = round2(honorValor * parcPct / 100);
-    }
-  }
+  // Parceria: zero, um ou vários parceiros (lista). A soma de todos nunca passa do honorário.
+  const parcerias = calcularParcerias(p.parcerias, honorValor, rotulo);
 
   const obs = texto(p.observacao, { rotulo: 'A observação', max: LIMITE_TEXTO_FIN });
   if (obs.erro) throw erroValidacaoFinanceiro(`${rotulo}: ${obs.erro.charAt(0).toLowerCase()}${obs.erro.slice(1)}.`);
@@ -480,13 +463,43 @@ function calcularValoresParcela(p, rotulo = 'A parcela') {
     honor_percentual: honorTipo === 'percent' ? honorPct : null,
     honor_valor: honorValor,
     valor_liquido: liquido,
-    parceria_pessoa_tipo: temParceria ? (p.parceria_pessoa_tipo || null) : null,
-    parceria_pessoa_id: temParceria ? p.parceria_pessoa_id : null,
-    parceria_tipo: parcTipo,
-    parceria_percentual: parcTipo === 'percent' ? parcPct : null,
-    parceria_valor: parcValor,
+    parcerias,
     observacao: obs.valor,
   };
+}
+
+// Calcula o valor de UM parceiro: percent incide sobre o HONORÁRIO da parcela/multa; fixo é um valor direto.
+function calcularValorParceria(item, honorValor, rotulo) {
+  const tipo = ['percent', 'fixo'].includes(item.tipo) ? item.tipo : 'percent';
+  if (tipo === 'fixo') {
+    const pv = item.valor === undefined || item.valor === null || item.valor === '' ? { valor: 0 } : lerDinheiro(item.valor, 'Valor da parceria', { permiteZero: true });
+    if (pv.erro) throw erroValidacaoFinanceiro(`${rotulo}: o valor da parceria é inválido.`);
+    return { tipo, percentual: null, valor: round2(pv.valor) };
+  }
+  const ppLido = lerPercentual(item.percentual, 'O percentual de parceria');
+  if (ppLido.erro) throw erroValidacaoFinanceiro(`${rotulo}: o percentual de parceria deve estar entre 0 e 100.`);
+  const pct = ppLido.valor || 0;
+  return { tipo, percentual: pct, valor: round2(honorValor * pct / 100) };
+}
+
+// Calcula a lista de parceiros de uma parcela/multa (zero, um ou vários). Ignora entradas sem pessoa
+// e pessoas repetidas. A SOMA dos valores de todos nunca pode passar do honorário.
+function calcularParcerias(lista, honorValor, rotulo) {
+  const vistos = new Set();
+  const resultado = [];
+  for (const item of (Array.isArray(lista) ? lista : [])) {
+    if (!item || !item.pessoa_id) continue;
+    if (!tiposPessoa.has(item.pessoa_tipo)) throw erroValidacaoFinanceiro(`${rotulo}: tipo de parceiro inválido.`);
+    const chave = `${item.pessoa_tipo}:${item.pessoa_id}`;
+    if (vistos.has(chave)) continue; // mesma pessoa duas vezes: ignora a repetida
+    vistos.add(chave);
+    resultado.push({ pessoa_tipo: item.pessoa_tipo, pessoa_id: item.pessoa_id, ...calcularValorParceria(item, honorValor, rotulo) });
+  }
+  const somaParcerias = round2(resultado.reduce((s, r) => s + r.valor, 0));
+  if (somaParcerias > honorValor) {
+    throw erroValidacaoFinanceiro(`${rotulo}: a soma das parcerias (${fmtReal(somaParcerias)}) não pode ser maior que o honorário (${fmtReal(honorValor)}).`);
+  }
+  return resultado;
 }
 
 // ============================================================
@@ -839,8 +852,21 @@ async function logParcela(conn, parcelaId, usuarioId, acao, campo, antes, novo) 
 const CAMPOS_HIST = [
   ['vencimento', 'Vencimento'], ['valor_bruto', 'Valor bruto'], ['honor_tipo', 'Tipo de honorário'],
   ['honor_percentual', 'Honorário (%)'], ['honor_valor', 'Honorário (R$)'], ['observacao', 'Observação'],
-  ['parceria_tipo', 'Tipo da parceria'], ['parceria_percentual', 'Parceria (%)'], ['parceria_valor', 'Parceria (R$)'],
 ];
+// Compara duas listas de parceiros (pessoa + forma de cálculo + valor) ignorando a ordem.
+function parceriasIguais(a, b) {
+  const normaliza = (lista) => (lista || [])
+    .map(p => `${p.pessoa_tipo}:${p.pessoa_id}:${p.tipo}:${normCmp('parceria_percentual', p.percentual)}:${normCmp('parceria_valor', p.valor)}`)
+    .sort();
+  const na = normaliza(a); const nb = normaliza(b);
+  return na.length === nb.length && na.every((v, i) => v === nb[i]);
+}
+// Texto legível com os nomes dos parceiros, pra registrar no histórico quando a lista muda.
+async function resolverNomesParcerias(conn, parcerias) {
+  if (!parcerias || !parcerias.length) return '—';
+  const nomes = await Promise.all(parcerias.map(p => resolverNomePessoa(conn, p.pessoa_tipo, p.pessoa_id)));
+  return nomes.filter(Boolean).join(', ') || '—';
+}
 
 // Normaliza um valor de campo para comparação (números arredondados, data só YYYY-MM-DD)
 function normCmp(campo, v) {
@@ -913,17 +939,54 @@ async function inserirParcelas(conn, acordoId, parcelas, usuarioId, valorTotal, 
     const [r] = await conn.execute(
       `INSERT INTO acordo_parcela
         (acordo_id, numero, vencimento, valor_bruto, honor_tipo, honor_percentual, honor_valor,
-         valor_liquido, observacao, parceria_pessoa_tipo, parceria_pessoa_id, parceria_tipo,
-         parceria_percentual, parceria_valor, multa_percentual, repasse_cliente_tipo, repasse_cliente_pessoa_id,
+         valor_liquido, observacao, multa_percentual, repasse_cliente_tipo, repasse_cliente_pessoa_id,
          repasse_cliente_conta_id, status)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendente')`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendente')`,
       [acordoId, p.numero || (i + 1), p.vencimento,
-       v.valor_bruto, v.honor_tipo, v.honor_percentual, v.honor_valor, v.valor_liquido, v.observacao,
-       v.parceria_pessoa_tipo, v.parceria_pessoa_id, v.parceria_tipo, v.parceria_percentual, v.parceria_valor, multaPct,
+       v.valor_bruto, v.honor_tipo, v.honor_percentual, v.honor_valor, v.valor_liquido, v.observacao, multaPct,
        repasseClienteTipo, destinoParcela.pessoaId, destinoParcela.contaId]
     );
+    await gravarParcerias(conn, 'acordo_parcela_parceria', 'parcela_id', r.insertId, v.parcerias);
     await logParcela(conn, r.insertId, usuarioId, 'criada', null, null, `Parcela ${p.numero || (i + 1)} criada`);
   }
+}
+
+// Grava a lista de parceiros de uma parcela/multa (apaga os antigos e insere os novos — simples e
+// seguro porque parceiro de parcela JÁ RECEBIDA é travado antes de chegar aqui, nunca se reescreve
+// parceiro com repasse já feito). `coluna` é 'parcela_id' ou 'multa_id'; nunca vem do req (whitelist).
+async function gravarParcerias(conn, tabela, coluna, id, parcerias) {
+  await conn.execute(`DELETE FROM ${tabela} WHERE ${coluna} = ?`, [id]);
+  for (const parc of parcerias) {
+    await conn.execute(
+      `INSERT INTO ${tabela} (${coluna}, pessoa_tipo, pessoa_id, tipo, percentual, valor) VALUES (?, ?, ?, ?, ?, ?)`,
+      [id, parc.pessoa_tipo, parc.pessoa_id, parc.tipo, parc.percentual, parc.valor]
+    );
+  }
+}
+
+// Busca os parceiros de uma lista de parcelas/multas de uma vez (tabela e coluna de ligação
+// sempre de um whitelist interno, nunca do req). Devolve um Map id-de-origem -> lista de parceiros.
+async function buscarParcerias(tabela, coluna, ids) {
+  if (!ids.length) return new Map();
+  const ph = ids.map(() => '?').join(',');
+  const [rows] = await pool.execute(
+    `SELECT t.*,
+            CASE t.pessoa_tipo
+              WHEN 'fisica'   THEN (SELECT pf.nome         FROM pessoas_fisicas   pf WHERE pf.id = t.pessoa_id)
+              WHEN 'juridica' THEN (SELECT pj.razao_social FROM pessoas_juridicas pj WHERE pj.id = t.pessoa_id)
+              ELSE NULL
+            END AS nome,
+            (SELECT fp.nome FROM forma_pagamento fp WHERE fp.id = t.repasse_forma_id) AS repasse_forma_nome
+       FROM ${tabela} t WHERE t.${coluna} IN (${ph}) ORDER BY t.id ASC`,
+    ids
+  );
+  const porOrigem = new Map();
+  for (const r of rows) {
+    const lista = porOrigem.get(r[coluna]) || [];
+    lista.push(r);
+    porOrigem.set(r[coluna], lista);
+  }
+  return porOrigem;
 }
 
 // GET /api/financeiro/acordo/:id — acordo + parcelas
@@ -934,31 +997,25 @@ async function buscarAcordo(req, res) {
     const [acordo] = await pool.execute('SELECT * FROM acordo WHERE id = ?', [id]);
     if (!acordo.length) return naoEncontrado(res, 'Acordo não encontrado');
     const [parcelas] = await pool.execute(
-      `SELECT ap.*,
-              CASE ap.parceria_pessoa_tipo
-                WHEN 'fisica'   THEN (SELECT pf.nome         FROM pessoas_fisicas   pf WHERE pf.id = ap.parceria_pessoa_id)
-                WHEN 'juridica' THEN (SELECT pj.razao_social FROM pessoas_juridicas pj WHERE pj.id = ap.parceria_pessoa_id)
-                ELSE NULL
-              END AS parceria_nome,
-              (SELECT fp.nome FROM forma_pagamento fp WHERE fp.id = ap.recebimento_forma_id) AS recebimento_forma_nome
+      `SELECT ap.*, (SELECT fp.nome FROM forma_pagamento fp WHERE fp.id = ap.recebimento_forma_id) AS recebimento_forma_nome
        FROM acordo_parcela ap WHERE ap.acordo_id = ? ORDER BY ap.numero ASC`,
       [id]
     );
     // Multa por atraso: no máximo uma por parcela — carregada à parte e aninhada em
     // `parcela.multa` (evita colidir nomes de coluna com a própria acordo_parcela).
     if (parcelas.length) {
+      const parceriasPorParcela = await buscarParcerias('acordo_parcela_parceria', 'parcela_id', parcelas.map(p => p.id));
+      for (const p of parcelas) p.parcerias = parceriasPorParcela.get(p.id) || [];
       const ph = parcelas.map(() => '?').join(',');
       const [multas] = await pool.execute(
-        `SELECT m.*,
-                CASE m.parceria_pessoa_tipo
-                  WHEN 'fisica'   THEN (SELECT pf.nome         FROM pessoas_fisicas   pf WHERE pf.id = m.parceria_pessoa_id)
-                  WHEN 'juridica' THEN (SELECT pj.razao_social FROM pessoas_juridicas pj WHERE pj.id = m.parceria_pessoa_id)
-                  ELSE NULL
-                END AS parceria_nome,
-                (SELECT fp.nome FROM forma_pagamento fp WHERE fp.id = m.recebimento_forma_id) AS recebimento_forma_nome
+        `SELECT m.*, (SELECT fp.nome FROM forma_pagamento fp WHERE fp.id = m.recebimento_forma_id) AS recebimento_forma_nome
          FROM acordo_parcela_multa m WHERE m.parcela_id IN (${ph})`,
         parcelas.map(p => p.id)
       );
+      if (multas.length) {
+        const parceriasPorMulta = await buscarParcerias('acordo_parcela_multa_parceria', 'multa_id', multas.map(m => m.id));
+        for (const m of multas) m.parcerias = parceriasPorMulta.get(m.id) || [];
+      }
       const multaPorParcela = new Map(multas.map(m => [m.parcela_id, m]));
       for (const p of parcelas) p.multa = multaPorParcela.get(p.id) || null;
     }
@@ -1043,6 +1100,8 @@ async function atualizarAcordo(req, res) {
     // As recebidas ficam travadas na própria transação: não podem ser apagadas, alteradas
     // nem substituídas por uma chamada direta à API. As pendentes seguem normalmente editáveis.
     const [existentes] = await conn.execute('SELECT * FROM acordo_parcela WHERE acordo_id = ? FOR UPDATE', [id]);
+    const parceriasExistentes = await buscarParcerias('acordo_parcela_parceria', 'parcela_id', existentes.map(e => e.id));
+    for (const ex of existentes) ex.parcerias = parceriasExistentes.get(ex.id) || [];
     const incomingIds = parcelas.filter(p => p.id).map(p => Number(p.id));
     for (const ex of existentes.filter(p => p.status === 'pago')) {
       const indice = parcelas.findIndex(p => Number(p.id) === Number(ex.id));
@@ -1053,9 +1112,8 @@ async function atualizarAcordo(req, res) {
       const enviada = parcelas[indice];
       const calculada = calculadas[indice];
       const nova = { ...calculada, numero: enviada.numero || (indice + 1), vencimento: enviada.vencimento };
-      const camposImutaveis = ['numero', 'vencimento', 'valor_bruto', 'honor_tipo', 'honor_percentual', 'honor_valor', 'observacao',
-        'parceria_pessoa_tipo', 'parceria_pessoa_id', 'parceria_tipo', 'parceria_percentual', 'parceria_valor'];
-      if (camposImutaveis.some(campo => normCmp(campo, ex[campo]) !== normCmp(campo, nova[campo]))) {
+      const camposImutaveis = ['numero', 'vencimento', 'valor_bruto', 'honor_tipo', 'honor_percentual', 'honor_valor', 'observacao'];
+      if (camposImutaveis.some(campo => normCmp(campo, ex[campo]) !== normCmp(campo, nova[campo])) || !parceriasIguais(ex.parcerias, nova.parcerias)) {
         await conn.rollback();
         return erro(res, `A parcela ${ex.numero} já foi recebida e não pode ser alterada.`, 422);
       }
@@ -1077,11 +1135,11 @@ async function atualizarAcordo(req, res) {
             await logParcela(conn, ex.id, req.usuario.id, 'editada', label, fmtAudit(k, ex[k]), fmtAudit(k, novo[k]));
           }
         }
-        // Mudança de parceiro (resolve nomes para ficar legível)
-        if (String(ex.parceria_pessoa_id || '') !== String(v.parceria_pessoa_id || '')) {
-          const antesNome = await resolverNomePessoa(conn, ex.parceria_pessoa_tipo, ex.parceria_pessoa_id);
-          const novoNome  = await resolverNomePessoa(conn, v.parceria_pessoa_tipo, v.parceria_pessoa_id);
-          await logParcela(conn, ex.id, req.usuario.id, 'editada', 'Parceiro', antesNome || '—', novoNome || '—');
+        // Mudança de parceiro(s) (resolve nomes para ficar legível)
+        if (!parceriasIguais(ex.parcerias, v.parcerias)) {
+          const antesNomes = await resolverNomesParcerias(conn, ex.parcerias);
+          const novoNomes  = await resolverNomesParcerias(conn, v.parcerias);
+          await logParcela(conn, ex.id, req.usuario.id, 'editada', 'Parceria', antesNomes, novoNomes);
         }
         const multaPct = p.multa_percentual != null && p.multa_percentual !== '' ? Number(p.multa_percentual) : null;
         const destinoEdit = destinoClienteDaParcela(p, destinoCliente);
@@ -1091,14 +1149,13 @@ async function atualizarAcordo(req, res) {
         }
         await conn.execute(
           `UPDATE acordo_parcela SET numero=?, vencimento=?, valor_bruto=?, honor_tipo=?, honor_percentual=?,
-             honor_valor=?, valor_liquido=?, observacao=?, parceria_pessoa_tipo=?, parceria_pessoa_id=?,
-             parceria_tipo=?, parceria_percentual=?, parceria_valor=?, multa_percentual=?, repasse_cliente_tipo=?,
+             honor_valor=?, valor_liquido=?, observacao=?, multa_percentual=?, repasse_cliente_tipo=?,
              repasse_cliente_pessoa_id=?, repasse_cliente_conta_id=? WHERE id=?`,
           [numero, p.vencimento, v.valor_bruto, v.honor_tipo, v.honor_percentual, v.honor_valor, v.valor_liquido,
-           v.observacao, v.parceria_pessoa_tipo, v.parceria_pessoa_id, v.parceria_tipo, v.parceria_percentual,
-           v.parceria_valor, multaPct, repasseClienteTipoEdit,
+           v.observacao, multaPct, repasseClienteTipoEdit,
            destinoEdit.pessoaId, destinoEdit.contaId, ex.id]
         );
+        await gravarParcerias(conn, 'acordo_parcela_parceria', 'parcela_id', ex.id, v.parcerias);
       } else {
         const multaPct = p.multa_percentual != null && p.multa_percentual !== '' ? Number(p.multa_percentual) : null;
         const destinoNovo = destinoClienteDaParcela(p, destinoCliente);
@@ -1108,14 +1165,13 @@ async function atualizarAcordo(req, res) {
         }
         const [r] = await conn.execute(
           `INSERT INTO acordo_parcela (acordo_id, numero, vencimento, valor_bruto, honor_tipo, honor_percentual,
-             honor_valor, valor_liquido, observacao, parceria_pessoa_tipo, parceria_pessoa_id, parceria_tipo,
-             parceria_percentual, parceria_valor, multa_percentual, repasse_cliente_tipo, repasse_cliente_pessoa_id,
+             honor_valor, valor_liquido, observacao, multa_percentual, repasse_cliente_tipo, repasse_cliente_pessoa_id,
              repasse_cliente_conta_id, status)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendente')`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendente')`,
           [id, numero, p.vencimento, v.valor_bruto, v.honor_tipo, v.honor_percentual, v.honor_valor, v.valor_liquido,
-           v.observacao, v.parceria_pessoa_tipo, v.parceria_pessoa_id, v.parceria_tipo, v.parceria_percentual, v.parceria_valor, multaPct,
-           repasseClienteTipoNovo, destinoNovo.pessoaId, destinoNovo.contaId]
+           v.observacao, multaPct, repasseClienteTipoNovo, destinoNovo.pessoaId, destinoNovo.contaId]
         );
+        await gravarParcerias(conn, 'acordo_parcela_parceria', 'parcela_id', r.insertId, v.parcerias);
         await logParcela(conn, r.insertId, req.usuario.id, 'criada', null, null, `Parcela ${numero} criada`);
       }
     }
@@ -1327,8 +1383,11 @@ async function desfazerPagamento(req, res) {
     const parc = rows[0];
     if (parc.status !== 'pago') { await conn.rollback(); return erro(res, 'Parcela não está recebida'); }
     // Não dá para desfazer o recebimento enquanto houver repasse baseado nele:
-    // o usuário precisa desfazer o(s) repasse(s) (cliente/parceiro) primeiro.
-    if (parc.repasse_cliente_em || parc.repasse_parceiro_em) {
+    // o usuário precisa desfazer o(s) repasse(s) (cliente/parceiro(s)) primeiro.
+    const [[{ temRepasseParceiro }]] = await conn.execute(
+      'SELECT COUNT(*) AS temRepasseParceiro FROM acordo_parcela_parceria WHERE parcela_id = ? AND repasse_em IS NOT NULL', [id]
+    );
+    if (parc.repasse_cliente_em || temRepasseParceiro) {
       await conn.rollback();
       return erro(res, 'Desfaça os repasses (cliente/parceiro) antes de desfazer o recebimento');
     }
@@ -1385,13 +1444,44 @@ async function buscarHistoricoParcela(req, res) {
 // Mapa controlado tipo -> colunas (evita repetição e blinda contra injeção:
 // os nomes de coluna saem SEMPRE deste whitelist, nunca do req).
 const COLS_REPASSE = {
-  cliente:  { em: 'repasse_cliente_em',  forma: 'repasse_cliente_forma_id',  por: 'repasse_cliente_por',  contaEscritorio: 'repasse_cliente_conta_financeira_id', contaDestino: 'repasse_cliente_conta_id', destinoTipo: 'repasse_cliente_destino_tipo', snapshot: 'repasse_cliente_destino_snapshot', observacao: 'repasse_cliente_observacao', rotulo: 'cliente' },
-  parceiro: { em: 'repasse_parceiro_em', forma: 'repasse_parceiro_forma_id', por: 'repasse_parceiro_por', contaEscritorio: 'repasse_parceiro_conta_financeira_id', contaDestino: 'repasse_parceiro_conta_id', destinoTipo: 'repasse_parceiro_destino_tipo', snapshot: 'repasse_parceiro_destino_snapshot', observacao: 'repasse_parceiro_observacao', rotulo: 'parceiro' },
+  cliente: { em: 'repasse_cliente_em', forma: 'repasse_cliente_forma_id', por: 'repasse_cliente_por', contaEscritorio: 'repasse_cliente_conta_financeira_id', contaDestino: 'repasse_cliente_conta_id', destinoTipo: 'repasse_cliente_destino_tipo', snapshot: 'repasse_cliente_destino_snapshot', observacao: 'repasse_cliente_observacao', rotulo: 'cliente' },
 };
 
-// PUT /api/financeiro/parcela/:id/repasse — registra o repasse ao cliente OU ao parceiro.
-// Body: { tipo: 'cliente'|'parceiro', data, forma_id, observacao }
+// Resolve a conta/forma/destino/snapshot comuns ao repasse ao cliente E ao parceiro (lógica
+// compartilhada; quem muda são as colunas de onde lê/grava, feito por quem chama esta função).
+async function montarRepasse(conn, { formaId, contaFinanceiraId, destinoTipoBruto, destinoPessoaTipo, destinoPessoaId, contaBancariaId }) {
+  const tipoDestino = destinoTipoBruto === 'em_maos' ? 'em_maos' : 'bancaria';
+  const contaEscritorio = await resolverContaEscritorio(conn, contaFinanceiraId);
+  const tipoContaDestino = tipoDestino === 'em_maos' ? 'especie' : 'bancaria';
+  const formaPagamento = await resolverFormaPagamento(conn, formaId, tipoContaDestino);
+  if (formaPagamento.uso_permitido !== 'ambos' && formaPagamento.uso_permitido !== (tipoDestino === 'em_maos' ? 'especie' : 'financeira')) {
+    throw erroValidacaoFinanceiro(tipoDestino === 'em_maos'
+      ? 'O repasse em mãos exige uma forma de pagamento disponível para dinheiro em espécie.'
+      : 'O repasse para conta bancária exige uma forma de pagamento disponível para instituição financeira.');
+  }
+  if (!tiposPessoa.has(destinoPessoaTipo) || !inteiroPositivo(destinoPessoaId)) {
+    throw erroValidacaoFinanceiro('Informe o beneficiário do repasse.');
+  }
+  const contaDestino = tipoDestino === 'bancaria'
+    ? await resolverContaPessoa(conn, destinoPessoaTipo, destinoPessoaId, contaBancariaId)
+    : null;
+  const nomeBeneficiario = await resolverNomePessoa(conn, destinoPessoaTipo, destinoPessoaId);
+  const snapshot = tipoDestino === 'bancaria'
+    ? JSON.stringify({ tipo: destinoPessoaTipo, pessoa_id: Number(destinoPessoaId), conta_id: contaDestino.id,
+      titular: contaDestino.titular, documento_titular: contaDestino.documento_titular,
+      instituicao: contaDestino.instituicao_nome, agencia: contaDestino.agencia, numero: contaDestino.numero,
+      digito: contaDestino.digito, chave_pix: contaDestino.chave_pix, conta_terceiro: !!contaDestino.conta_terceiro,
+      observacao: contaDestino.observacao || null })
+    : JSON.stringify({ tipo: destinoPessoaTipo, pessoa_id: Number(destinoPessoaId), titular: nomeBeneficiario, destino: 'em_maos' });
+  return { tipoDestino, contaEscritorio, contaDestino, formaPagamento, nomeBeneficiario, snapshot };
+}
+
+// PUT /api/financeiro/parcela/:id/repasse — registra o repasse ao cliente OU a um parceiro desta parcela.
+// Body (cliente): { tipo: 'cliente', data, forma_id, observacao, ... }
+// Body (parceiro): { tipo: 'parceiro', parceria_id, data, forma_id, observacao, ... } — parceria_id identifica
+// QUAL parceiro desta parcela (pode haver mais de um), já que a tela mostra um "Repassar" por parceiro.
 async function registrarRepasse(req, res) {
+  if (req.body.tipo === 'parceiro') return registrarRepasseParceiro(req, res);
   const { id } = req.params;
   const { tipo, data, forma_id, conta_financeira_id, conta_bancaria_id, beneficiario_tipo, beneficiario_id, destino_tipo, observacao } = req.body;
   const cfg = COLS_REPASSE[tipo];
@@ -1414,42 +1504,19 @@ async function registrarRepasse(req, res) {
     if (!rows.length) { await conn.rollback(); return naoEncontrado(res, 'Parcela não encontrada'); }
     const parc = rows[0];
     if (parc.status !== 'pago') { await conn.rollback(); return erro(res, 'Registre o recebimento do réu antes de repassar'); }
-    if (tipo === 'parceiro' && !parc.parceria_pessoa_id) { await conn.rollback(); return erro(res, 'Esta parcela não tem parceria'); }
     if (parc[cfg.em]) { await conn.rollback(); return erro(res, `Repasse ao ${cfg.rotulo} já registrado`); }
-    const valorRepasse = tipo === 'cliente' ? Number(parc.valor_liquido) : Number(parc.parceria_valor);
+    const valorRepasse = Number(parc.valor_liquido);
     if (valorRepasse <= 0) { await conn.rollback(); return erro(res, `Não há valor de repasse ao ${cfg.rotulo} nesta parcela.`); }
 
-    const tipoDestino = destino_tipo === 'em_maos' ? 'em_maos' : 'bancaria';
-    const contaEscritorio = await resolverContaEscritorio(conn, conta_financeira_id);
-    const tipoContaDestino = tipoDestino === 'em_maos' ? 'especie' : 'bancaria';
-    const formaPagamento = await resolverFormaPagamento(conn, formaId, tipoContaDestino);
-    if (formaPagamento.uso_permitido !== 'ambos' && formaPagamento.uso_permitido !== (tipoDestino === 'em_maos' ? 'especie' : 'financeira')) {
-      throw erroValidacaoFinanceiro(tipoDestino === 'em_maos'
-        ? 'O repasse em mãos exige uma forma de pagamento disponível para dinheiro em espécie.'
-        : 'O repasse para conta bancária exige uma forma de pagamento disponível para instituição financeira.');
-    }
-    const destinoTipo = tipo === 'cliente' ? (beneficiario_tipo || parc.repasse_cliente_tipo) : parc.parceria_pessoa_tipo;
-    const destinoPessoa = tipo === 'cliente' ? (beneficiario_id || parc.repasse_cliente_pessoa_id) : parc.parceria_pessoa_id;
-    if (!tiposPessoa.has(destinoTipo) || !inteiroPositivo(destinoPessoa)) {
-      throw erroValidacaoFinanceiro('Informe o beneficiário do repasse.');
-    }
-    const destinoConta = tipoDestino === 'bancaria' ? (conta_bancaria_id || parc[cfg.contaDestino]) : null;
-    const contaDestino = tipoDestino === 'bancaria'
-      ? await resolverContaPessoa(conn, destinoTipo, destinoPessoa, destinoConta)
-      : null;
-    const nomeBeneficiario = tipo === 'parceiro'
-      ? await resolverNomePessoa(conn, parc.parceria_pessoa_tipo, parc.parceria_pessoa_id)
-      : await resolverNomePessoa(conn, destinoTipo, destinoPessoa);
-    const snapshot = tipoDestino === 'bancaria'
-      ? JSON.stringify({ tipo: destinoTipo, pessoa_id: Number(destinoPessoa), conta_id: contaDestino.id,
-        titular: contaDestino.titular, documento_titular: contaDestino.documento_titular,
-        instituicao: contaDestino.instituicao_nome, agencia: contaDestino.agencia, numero: contaDestino.numero,
-        digito: contaDestino.digito, chave_pix: contaDestino.chave_pix, conta_terceiro: !!contaDestino.conta_terceiro,
-        observacao: contaDestino.observacao || null })
-      : JSON.stringify({ tipo: destinoTipo, pessoa_id: Number(destinoPessoa), titular: nomeBeneficiario, destino: 'em_maos' });
+    const destinoPessoaTipo = beneficiario_tipo || parc.repasse_cliente_tipo;
+    const destinoPessoaId = beneficiario_id || parc.repasse_cliente_pessoa_id;
+    const m = await montarRepasse(conn, {
+      formaId, contaFinanceiraId: conta_financeira_id, destinoTipoBruto: destino_tipo,
+      destinoPessoaTipo, destinoPessoaId, contaBancariaId: conta_bancaria_id || parc[cfg.contaDestino],
+    });
     await conn.execute(`UPDATE acordo_parcela SET ${cfg.em} = ?, ${cfg.forma} = ?, ${cfg.por} = ?,
       ${cfg.contaEscritorio} = ?, ${cfg.contaDestino} = ?, ${cfg.destinoTipo} = ?, ${cfg.snapshot} = ?, ${cfg.observacao} = ? WHERE id = ?`,
-      [dataRep, formaId, req.usuario.id, contaEscritorio.id, contaDestino ? contaDestino.id : null, tipoDestino, snapshot, observacaoRepasse || null, id]);
+      [dataRep, formaId, req.usuario.id, m.contaEscritorio.id, m.contaDestino ? m.contaDestino.id : null, m.tipoDestino, m.snapshot, observacaoRepasse || null, id]);
 
     const [accNum] = await conn.execute(
       'SELECT COUNT(*) AS n FROM acordo WHERE processo_id = ? AND tipo = ? AND id <= ?',
@@ -1457,24 +1524,21 @@ async function registrarRepasse(req, res) {
     );
     const numeroAcordo = accNum[0].n;
     const palavraAcordo = palavraDoTipo(parc.acordo_tipo);
-    const nomeDestino = nomeBeneficiario || (tipo === 'cliente' ? 'cliente' : 'parceiro');
-    const origemLancamento = tipo === 'cliente' ? ORIGEM_REPASSE_CLIENTE : ORIGEM_REPASSE_PARCEIRO;
+    const nomeDestino = m.nomeBeneficiario || 'cliente';
     await conn.execute(
       `INSERT INTO conta_corrente (processo_id, parcela_id, data, descricao, tipo, valor, origem, usuario_id, conta_financeira_id)
        VALUES (?, ?, ?, ?, 'saida', ?, ?, ?, ?)`,
       [parc.processo_id, id, dataRep,
-      `Repasse da parcela ao ${tipo === 'cliente' ? 'cliente' : 'parceiro'} ${nomeDestino}${tipoDestino === 'em_maos' ? ' — em mãos' : ''} — parc ${parc.numero}/${parc.total_parcelas} do ${palavraAcordo} ${numeroAcordo}`,
-       valorRepasse, origemLancamento, req.usuario.id, contaEscritorio.id]
+      `Repasse da parcela ao cliente ${nomeDestino}${m.tipoDestino === 'em_maos' ? ' — em mãos' : ''} — parc ${parc.numero}/${parc.total_parcelas} do ${palavraAcordo} ${numeroAcordo}`,
+       valorRepasse, ORIGEM_REPASSE_CLIENTE, req.usuario.id, m.contaEscritorio.id]
     );
 
-    // Resolve o nome da forma para gravar legível no histórico (regra: nomes na escrita)
-    const formaNome = formaPagamento.nome;
     const dataBR = String(dataRep).slice(0, 10).split('-').reverse().join('/');
-    await logParcela(conn, id, req.usuario.id, `repasse-${cfg.rotulo}`, null, null,
-      `Repasse ao ${cfg.rotulo} em ${dataBR}${formaNome ? ' (' + formaNome + ')' : ''}${tipoDestino === 'em_maos' ? ' — entregue em mãos' : ''} — ${contaEscritorio.nome}${observacaoRepasse ? ' — Obs.: ' + observacaoRepasse : ''}`);
-    await auditoria.registrar(req.usuario.id, 'acordo_parcela', `repasse-${cfg.rotulo}`, id, null, null, conn);
+    await logParcela(conn, id, req.usuario.id, 'repasse-cliente', null, null,
+      `Repasse ao cliente em ${dataBR}${m.formaPagamento.nome ? ' (' + m.formaPagamento.nome + ')' : ''}${m.tipoDestino === 'em_maos' ? ' — entregue em mãos' : ''} — ${m.contaEscritorio.nome}${observacaoRepasse ? ' — Obs.: ' + observacaoRepasse : ''}`);
+    await auditoria.registrar(req.usuario.id, 'acordo_parcela', 'repasse-cliente', id, null, null, conn);
     await conn.commit();
-    return sucesso(res, null, `Repasse ao ${cfg.rotulo} registrado`);
+    return sucesso(res, null, 'Repasse ao cliente registrado');
   } catch (err) {
     await conn.rollback();
     if (err.codigoValidacaoFinanceiro) return erro(res, err.message, 422);
@@ -1484,9 +1548,77 @@ async function registrarRepasse(req, res) {
   }
 }
 
-// PUT /api/financeiro/parcela/:id/repasse/desfazer — desfaz o repasse ao cliente OU ao parceiro.
-// Body: { tipo: 'cliente'|'parceiro' }
+// Repasse a UM parceiro de uma parcela (pode haver vários; `parceria_id` diz qual).
+async function registrarRepasseParceiro(req, res) {
+  const { id } = req.params;
+  const { data, forma_id, conta_financeira_id, conta_bancaria_id, destino_tipo, observacao, parceria_id } = req.body;
+  const dataRep = data || hojeBrasilia();
+  const formaId = (forma_id != null && forma_id !== '' && !isNaN(parseInt(forma_id, 10))) ? parseInt(forma_id, 10) : null;
+  const observacaoRepasse = String(observacao || '').trim();
+  if (observacaoRepasse.length > 1000) return erro(res, 'A observação do repasse pode ter no máximo 1.000 caracteres.');
+  const parceriaId = lerIdFin(parceria_id);
+  if (!parceriaId) return erro(res, 'Informe qual parceiro está sendo repassado.');
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [rows] = await conn.execute(
+      `SELECT app.*, ap.status AS parcela_status, ap.numero, ap.acordo_id, a.processo_id, a.tipo AS acordo_tipo,
+              (SELECT COUNT(*) FROM acordo_parcela x WHERE x.acordo_id = ap.acordo_id) AS total_parcelas
+         FROM acordo_parcela_parceria app
+         JOIN acordo_parcela ap ON ap.id = app.parcela_id
+         JOIN acordo a ON a.id = ap.acordo_id
+        WHERE app.id = ? AND app.parcela_id = ? FOR UPDATE`, [parceriaId, id]
+    );
+    if (!rows.length) { await conn.rollback(); return naoEncontrado(res, 'Parceiro desta parcela não encontrado'); }
+    const parceria = rows[0];
+    if (parceria.parcela_status !== 'pago') { await conn.rollback(); return erro(res, 'Registre o recebimento do réu antes de repassar'); }
+    if (parceria.repasse_em) { await conn.rollback(); return erro(res, 'Repasse a este parceiro já registrado'); }
+    const valorRepasse = Number(parceria.valor);
+    if (valorRepasse <= 0) { await conn.rollback(); return erro(res, 'Não há valor de repasse para este parceiro nesta parcela.'); }
+
+    const m = await montarRepasse(conn, {
+      formaId, contaFinanceiraId: conta_financeira_id, destinoTipoBruto: destino_tipo,
+      destinoPessoaTipo: parceria.pessoa_tipo, destinoPessoaId: parceria.pessoa_id,
+      contaBancariaId: conta_bancaria_id || parceria.repasse_conta_id,
+    });
+    await conn.execute(
+      `UPDATE acordo_parcela_parceria SET repasse_em=?, repasse_forma_id=?, repasse_por=?, repasse_conta_financeira_id=?,
+         repasse_conta_id=?, repasse_destino_tipo=?, repasse_destino_snapshot=?, repasse_observacao=? WHERE id=?`,
+      [dataRep, formaId, req.usuario.id, m.contaEscritorio.id, m.contaDestino ? m.contaDestino.id : null, m.tipoDestino, m.snapshot, observacaoRepasse || null, parceriaId]
+    );
+    const [accNum] = await conn.execute(
+      'SELECT COUNT(*) AS n FROM acordo WHERE processo_id = ? AND tipo = ? AND id <= ?',
+      [parceria.processo_id, parceria.acordo_tipo, parceria.acordo_id]
+    );
+    const numeroAcordo = accNum[0].n;
+    const palavraAcordo = palavraDoTipo(parceria.acordo_tipo);
+    await conn.execute(
+      `INSERT INTO conta_corrente (processo_id, parcela_id, parceria_id, data, descricao, tipo, valor, origem, usuario_id, conta_financeira_id)
+       VALUES (?, ?, ?, ?, ?, 'saida', ?, ?, ?, ?)`,
+      [parceria.processo_id, id, parceriaId, dataRep,
+       `Repasse da parcela ao parceiro ${m.nomeBeneficiario || 'parceiro'}${m.tipoDestino === 'em_maos' ? ' — em mãos' : ''} — parc ${parceria.numero}/${parceria.total_parcelas} do ${palavraAcordo} ${numeroAcordo}`,
+       valorRepasse, ORIGEM_REPASSE_PARCEIRO, req.usuario.id, m.contaEscritorio.id]
+    );
+    const dataBR = String(dataRep).slice(0, 10).split('-').reverse().join('/');
+    await logParcela(conn, id, req.usuario.id, 'repasse-parceiro', null, null,
+      `Repasse ao parceiro ${m.nomeBeneficiario || ''} em ${dataBR}${m.formaPagamento.nome ? ' (' + m.formaPagamento.nome + ')' : ''}${m.tipoDestino === 'em_maos' ? ' — entregue em mãos' : ''} — ${m.contaEscritorio.nome}${observacaoRepasse ? ' — Obs.: ' + observacaoRepasse : ''}`);
+    await auditoria.registrar(req.usuario.id, 'acordo_parcela', 'repasse-parceiro', id, null, null, conn);
+    await conn.commit();
+    return sucesso(res, null, 'Repasse ao parceiro registrado');
+  } catch (err) {
+    await conn.rollback();
+    if (err.codigoValidacaoFinanceiro) return erro(res, err.message, 422);
+    return erroInterno(res, err);
+  } finally {
+    conn.release();
+  }
+}
+
+// PUT /api/financeiro/parcela/:id/repasse/desfazer — desfaz o repasse ao cliente OU a um parceiro.
+// Body: { tipo: 'cliente' } ou { tipo: 'parceiro', parceria_id }
 async function desfazerRepasse(req, res) {
+  if (req.body.tipo === 'parceiro') return desfazerRepasseParceiro(req, res);
   const { id } = req.params;
   const { tipo } = req.body;
   const cfg = COLS_REPASSE[tipo];
@@ -1499,15 +1631,44 @@ async function desfazerRepasse(req, res) {
     if (!rows.length) { await conn.rollback(); return naoEncontrado(res, 'Parcela não encontrada'); }
     if (!rows[0][cfg.em]) { await conn.rollback(); return erro(res, `Não há repasse ao ${cfg.rotulo} para desfazer`); }
 
-    const origemLancamento = tipo === 'cliente' ? ORIGEM_REPASSE_CLIENTE : ORIGEM_REPASSE_PARCEIRO;
-    await conn.execute('DELETE FROM conta_corrente WHERE parcela_id=? AND origem=?', [id, origemLancamento]);
+    await conn.execute('DELETE FROM conta_corrente WHERE parcela_id=? AND origem=?', [id, ORIGEM_REPASSE_CLIENTE]);
     await conn.execute(`UPDATE acordo_parcela SET ${cfg.em}=NULL, ${cfg.forma}=NULL, ${cfg.por}=NULL,
       ${cfg.contaEscritorio}=NULL, ${cfg.contaDestino}=NULL, ${cfg.destinoTipo}=NULL, ${cfg.snapshot}=NULL, ${cfg.observacao}=NULL WHERE id=?`, [id]);
-    await logParcela(conn, id, req.usuario.id, `repasse-${cfg.rotulo}-desfeito`, null, null, `Repasse ao ${cfg.rotulo} desfeito`);
-    // logs_auditoria.acao é varchar(20): manter a ação global curta (o detalhe vai no histórico da parcela acima)
+    await logParcela(conn, id, req.usuario.id, 'repasse-cliente-desfeito', null, null, 'Repasse ao cliente desfeito');
     await auditoria.registrar(req.usuario.id, 'acordo_parcela', 'desfazer-repasse', id, null, null, conn);
     await conn.commit();
-    return sucesso(res, null, `Repasse ao ${cfg.rotulo} desfeito`);
+    return sucesso(res, null, 'Repasse ao cliente desfeito');
+  } catch (err) {
+    await conn.rollback();
+    return erroInterno(res, err);
+  } finally {
+    conn.release();
+  }
+}
+
+// Desfaz o repasse de UM parceiro de uma parcela (`parceria_id` diz qual, já que pode haver vários).
+async function desfazerRepasseParceiro(req, res) {
+  const { id } = req.params;
+  const parceriaId = lerIdFin(req.body.parceria_id);
+  if (!parceriaId) return erro(res, 'Informe qual parceiro está sendo desfeito.');
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [rows] = await conn.execute('SELECT * FROM acordo_parcela_parceria WHERE id = ? AND parcela_id = ? FOR UPDATE', [parceriaId, id]);
+    if (!rows.length) { await conn.rollback(); return naoEncontrado(res, 'Parceiro desta parcela não encontrado'); }
+    if (!rows[0].repasse_em) { await conn.rollback(); return erro(res, 'Não há repasse a este parceiro para desfazer'); }
+
+    await conn.execute('DELETE FROM conta_corrente WHERE parcela_id=? AND origem=? AND parceria_id=?', [id, ORIGEM_REPASSE_PARCEIRO, parceriaId]);
+    await conn.execute(
+      `UPDATE acordo_parcela_parceria SET repasse_em=NULL, repasse_forma_id=NULL, repasse_por=NULL,
+         repasse_conta_financeira_id=NULL, repasse_conta_id=NULL, repasse_destino_tipo=NULL,
+         repasse_destino_snapshot=NULL, repasse_observacao=NULL WHERE id=?`, [parceriaId]
+    );
+    await logParcela(conn, id, req.usuario.id, 'repasse-parceiro-desfeito', null, null, 'Repasse ao parceiro desfeito');
+    await auditoria.registrar(req.usuario.id, 'acordo_parcela', 'desfazer-repasse', id, null, null, conn);
+    await conn.commit();
+    return sucesso(res, null, 'Repasse ao parceiro desfeito');
   } catch (err) {
     await conn.rollback();
     return erroInterno(res, err);
@@ -1548,12 +1709,25 @@ async function quitarAcordo(req, res) {
     if (!parcelas.length) { await conn.rollback(); return erro(res, 'Não há parcelas pendentes para quitar.'); }
     const [[{ totalParcelas }]] = await conn.execute('SELECT COUNT(*) AS totalParcelas FROM acordo_parcela WHERE acordo_id = ?', [acordoId]);
 
+    // Parceiros de cada parcela (pode haver mais de um) — presos pelo mesmo FOR UPDATE da transação.
+    const parcelaIds = parcelas.map(p => p.id);
+    const phParcelas = parcelaIds.map(() => '?').join(',');
+    const [parceriaRows] = await conn.execute(
+      `SELECT * FROM acordo_parcela_parceria WHERE parcela_id IN (${phParcelas}) FOR UPDATE`, parcelaIds
+    );
+    const parceriasPorParcela = new Map();
+    for (const r of parceriaRows) {
+      const lst = parceriasPorParcela.get(r.parcela_id) || [];
+      lst.push(r);
+      parceriasPorParcela.set(r.parcela_id, lst);
+    }
+
     // Valida ANTES de gravar qualquer coisa: todo parceiro com valor a receber nas parcelas que
     // serão quitadas precisa ter a conta (ou "em mãos") informada nesta mesma chamada.
     const parceirosNecessarios = new Map();
     for (const p of parcelas) {
-      if (p.parceria_pessoa_id && Number(p.parceria_valor) > 0) {
-        parceirosNecessarios.set(`${p.parceria_pessoa_tipo}:${p.parceria_pessoa_id}`, true);
+      for (const pp of (parceriasPorParcela.get(p.id) || [])) {
+        if (Number(pp.valor) > 0) parceirosNecessarios.set(`${pp.pessoa_tipo}:${pp.pessoa_id}`, true);
       }
     }
     for (const chave of parceirosNecessarios.keys()) {
@@ -1631,42 +1805,43 @@ async function quitarAcordo(req, res) {
       await auditoria.registrar(req.usuario.id, 'acordo_parcela', 'repasse-cliente', parc.id, null, null, conn);
     }
 
-    // 3) Repasse ao parceiro de cada parcela (destino escolhido nesta chamada, por parceiro).
+    // 3) Repasse a cada parceiro de cada parcela (pode haver mais de um; destino escolhido nesta chamada, por parceiro).
     for (const parc of parcelas) {
-      const valorParceria = Number(parc.parceria_valor) || 0;
-      if (!parc.parceria_pessoa_id || valorParceria <= 0) continue;
-      const cfgParceiro = parceirosBody.find(x => x.tipo === parc.parceria_pessoa_tipo && Number(x.pessoa_id) === Number(parc.parceria_pessoa_id));
-      if (!cfgParceiro) continue; // já validado acima; chegar aqui sem config não deveria acontecer
-      const destinoTipo = cfgParceiro.destino_tipo === 'em_maos' ? 'em_maos' : 'bancaria';
-      const tipoContaDestino = destinoTipo === 'em_maos' ? 'especie' : 'bancaria';
-      const formaRepasse = await resolverFormaPagamento(conn, formaId, tipoContaDestino);
-      const contaDestino = destinoTipo === 'bancaria'
-        ? await resolverContaPessoa(conn, parc.parceria_pessoa_tipo, parc.parceria_pessoa_id, cfgParceiro.conta_bancaria_id)
-        : null;
-      const nomeBeneficiario = await resolverNomePessoa(conn, parc.parceria_pessoa_tipo, parc.parceria_pessoa_id);
-      const snapshot = destinoTipo === 'bancaria'
-        ? JSON.stringify({ tipo: parc.parceria_pessoa_tipo, pessoa_id: Number(parc.parceria_pessoa_id), conta_id: contaDestino.id,
-          titular: contaDestino.titular, documento_titular: contaDestino.documento_titular,
-          instituicao: contaDestino.instituicao_nome, agencia: contaDestino.agencia, numero: contaDestino.numero,
-          digito: contaDestino.digito, chave_pix: contaDestino.chave_pix, conta_terceiro: !!contaDestino.conta_terceiro,
-          observacao: contaDestino.observacao || null })
-        : JSON.stringify({ tipo: parc.parceria_pessoa_tipo, pessoa_id: Number(parc.parceria_pessoa_id), titular: nomeBeneficiario, destino: 'em_maos' });
-      await conn.execute(
-        `UPDATE acordo_parcela SET repasse_parceiro_em=?, repasse_parceiro_forma_id=?, repasse_parceiro_por=?,
-           repasse_parceiro_conta_financeira_id=?, repasse_parceiro_conta_id=?, repasse_parceiro_destino_tipo=?,
-           repasse_parceiro_destino_snapshot=?, repasse_parceiro_observacao=? WHERE id=?`,
-        [dataPg, formaId, req.usuario.id, contaEscritorio.id, contaDestino ? contaDestino.id : null, destinoTipo, snapshot, 'Quitação em lote', parc.id]
-      );
-      await conn.execute(
-        `INSERT INTO conta_corrente (processo_id, parcela_id, data, descricao, tipo, valor, origem, usuario_id, conta_financeira_id)
-         VALUES (?, ?, ?, ?, 'saida', ?, ?, ?, ?)`,
-        [ac.processo_id, parc.id, dataPg,
-         `Repasse da parcela ao parceiro ${nomeBeneficiario || 'parceiro'}${destinoTipo === 'em_maos' ? ' — em mãos' : ''} — parc ${parc.numero}/${totalParcelas} do ${palavraAcordo} ${numeroAcordo} — quitação em lote`,
-         valorParceria, ORIGEM_REPASSE_PARCEIRO, req.usuario.id, contaEscritorio.id]
-      );
-      await logParcela(conn, parc.id, req.usuario.id, 'repasse-parceiro', null, null,
-        `Repasse ao parceiro em ${dataBR}${formaRepasse.nome ? ' (' + formaRepasse.nome + ')' : ''}${destinoTipo === 'em_maos' ? ' — entregue em mãos' : ''} — ${contaEscritorio.nome} — quitação em lote`);
-      await auditoria.registrar(req.usuario.id, 'acordo_parcela', 'repasse-parceiro', parc.id, null, null, conn);
+      for (const pp of (parceriasPorParcela.get(parc.id) || [])) {
+        const valorParceria = Number(pp.valor) || 0;
+        if (valorParceria <= 0) continue;
+        const cfgParceiro = parceirosBody.find(x => x.tipo === pp.pessoa_tipo && Number(x.pessoa_id) === Number(pp.pessoa_id));
+        if (!cfgParceiro) continue; // já validado acima; chegar aqui sem config não deveria acontecer
+        const destinoTipo = cfgParceiro.destino_tipo === 'em_maos' ? 'em_maos' : 'bancaria';
+        const tipoContaDestino = destinoTipo === 'em_maos' ? 'especie' : 'bancaria';
+        const formaRepasse = await resolverFormaPagamento(conn, formaId, tipoContaDestino);
+        const contaDestino = destinoTipo === 'bancaria'
+          ? await resolverContaPessoa(conn, pp.pessoa_tipo, pp.pessoa_id, cfgParceiro.conta_bancaria_id)
+          : null;
+        const nomeBeneficiario = await resolverNomePessoa(conn, pp.pessoa_tipo, pp.pessoa_id);
+        const snapshot = destinoTipo === 'bancaria'
+          ? JSON.stringify({ tipo: pp.pessoa_tipo, pessoa_id: Number(pp.pessoa_id), conta_id: contaDestino.id,
+            titular: contaDestino.titular, documento_titular: contaDestino.documento_titular,
+            instituicao: contaDestino.instituicao_nome, agencia: contaDestino.agencia, numero: contaDestino.numero,
+            digito: contaDestino.digito, chave_pix: contaDestino.chave_pix, conta_terceiro: !!contaDestino.conta_terceiro,
+            observacao: contaDestino.observacao || null })
+          : JSON.stringify({ tipo: pp.pessoa_tipo, pessoa_id: Number(pp.pessoa_id), titular: nomeBeneficiario, destino: 'em_maos' });
+        await conn.execute(
+          `UPDATE acordo_parcela_parceria SET repasse_em=?, repasse_forma_id=?, repasse_por=?, repasse_conta_financeira_id=?,
+             repasse_conta_id=?, repasse_destino_tipo=?, repasse_destino_snapshot=?, repasse_observacao=? WHERE id=?`,
+          [dataPg, formaId, req.usuario.id, contaEscritorio.id, contaDestino ? contaDestino.id : null, destinoTipo, snapshot, 'Quitação em lote', pp.id]
+        );
+        await conn.execute(
+          `INSERT INTO conta_corrente (processo_id, parcela_id, parceria_id, data, descricao, tipo, valor, origem, usuario_id, conta_financeira_id)
+           VALUES (?, ?, ?, ?, ?, 'saida', ?, ?, ?, ?)`,
+          [ac.processo_id, parc.id, pp.id, dataPg,
+           `Repasse da parcela ao parceiro ${nomeBeneficiario || 'parceiro'}${destinoTipo === 'em_maos' ? ' — em mãos' : ''} — parc ${parc.numero}/${totalParcelas} do ${palavraAcordo} ${numeroAcordo} — quitação em lote`,
+           valorParceria, ORIGEM_REPASSE_PARCEIRO, req.usuario.id, contaEscritorio.id]
+        );
+        await logParcela(conn, parc.id, req.usuario.id, 'repasse-parceiro', null, null,
+          `Repasse ao parceiro ${nomeBeneficiario || ''} em ${dataBR}${formaRepasse.nome ? ' (' + formaRepasse.nome + ')' : ''}${destinoTipo === 'em_maos' ? ' — entregue em mãos' : ''} — ${contaEscritorio.nome} — quitação em lote`);
+        await auditoria.registrar(req.usuario.id, 'acordo_parcela', 'repasse-parceiro', parc.id, null, null, conn);
+      }
     }
 
     await conn.commit();
@@ -1699,21 +1874,42 @@ async function buscarMultaDaParcela(conn, parcelaId, forUpdate = false) {
   return rows[0] || null;
 }
 
-// Recalcula honorário/líquido/parceria da multa herdando o honor_tipo/percentual e
-// parceria_tipo/percentual JÁ GRAVADOS nesta parcela — nunca aceita esses percentuais
-// vindos do corpo da requisição (evita que a multa seja calculada com regra diferente
-// da própria parcela que a originou).
-function calcularValoresMulta(parc, body, rotulo) {
+// Busca os parceiros JÁ GRAVADOS na parcela (sem FOR UPDATE — são só a referência para herdar
+// tipo/percentual na multa; quem está preso pela transação é a própria parcela).
+async function buscarParceriasParcela(conn, parcelaId) {
+  const [rows] = await conn.execute(
+    'SELECT pessoa_tipo, pessoa_id, tipo, percentual, valor FROM acordo_parcela_parceria WHERE parcela_id = ?', [parcelaId]
+  );
+  return rows;
+}
+
+// Grava a lista de parceiros de uma MULTA (apaga os antigos e insere os novos, igual a
+// gravarParcerias, mas com a coluna extra `habilitado` — repasse_parceiro_habilitado da multa).
+async function gravarParceriasMulta(conn, multaId, parcerias, habilitado) {
+  await conn.execute('DELETE FROM acordo_parcela_multa_parceria WHERE multa_id = ?', [multaId]);
+  for (const parc of parcerias) {
+    await conn.execute(
+      `INSERT INTO acordo_parcela_multa_parceria (multa_id, pessoa_tipo, pessoa_id, tipo, percentual, valor, habilitado)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      [multaId, parc.pessoa_tipo, parc.pessoa_id, parc.tipo, parc.percentual, parc.valor, habilitado ? 1 : 0]
+    );
+  }
+}
+
+// Recalcula honorário/líquido/parceria da multa herdando o honor_tipo/percentual e a lista de
+// parceiros (tipo/percentual/valor) JÁ GRAVADOS nesta parcela — nunca aceita esses dados vindos
+// do corpo da requisição (evita que a multa seja calculada com regra diferente da própria
+// parcela que a originou). `parcelaParcerias` vem de buscarParceriasParcela.
+function calcularValoresMulta(parc, parcelaParcerias, body, rotulo) {
   if (!body.vencimento) throw erroValidacaoFinanceiro(`${rotulo}: informe a data em que a multa deve ser paga.`);
   const repasseCliente = !!body.repasse_cliente_habilitado;
   const repasseParceiro = !!body.repasse_parceiro_habilitado;
-  if (repasseParceiro && !parc.parceria_pessoa_id) {
+  if (repasseParceiro && !parcelaParcerias.length) {
     throw erroValidacaoFinanceiro(`${rotulo}: esta parcela não tem parceria — não é possível habilitar o repasse ao parceiro.`);
   }
   const calc = calcularValoresParcela({
     valor_bruto: body.valor_bruto, honor_tipo: parc.honor_tipo, honor_percentual: parc.honor_percentual, honor_valor: parc.honor_valor,
-    parceria_pessoa_id: repasseParceiro ? parc.parceria_pessoa_id : null, parceria_pessoa_tipo: parc.parceria_pessoa_tipo,
-    parceria_tipo: parc.parceria_tipo, parceria_percentual: parc.parceria_percentual, parceria_valor: parc.parceria_valor,
+    parcerias: repasseParceiro ? parcelaParcerias : [],
   }, rotulo);
   return {
     percentual_juiz: body.percentual_juiz != null && body.percentual_juiz !== '' ? Number(body.percentual_juiz) : null,
@@ -1723,8 +1919,7 @@ function calcularValoresMulta(parc, body, rotulo) {
     repasse_cliente_tipo: repasseCliente ? (parc.repasse_cliente_tipo || null) : null,
     repasse_cliente_pessoa_id: repasseCliente ? (parc.repasse_cliente_pessoa_id || null) : null,
     repasse_cliente_conta_id: repasseCliente ? (parc.repasse_cliente_conta_id || null) : null,
-    parceria_pessoa_tipo: calc.parceria_pessoa_tipo, parceria_pessoa_id: calc.parceria_pessoa_id,
-    parceria_tipo: calc.parceria_tipo, parceria_percentual: calc.parceria_percentual, parceria_valor: calc.parceria_valor,
+    parcerias: calc.parcerias,
     repasse_parceiro_habilitado: repasseParceiro ? 1 : 0,
   };
 }
@@ -1744,19 +1939,19 @@ async function lancarMulta(req, res) {
     if (tipoDoAcordo[0]?.tipo === 'avulso') { await conn.rollback(); return erro(res, 'Recebimento avulso não tem multa por atraso.'); }
     if (await buscarMultaDaParcela(conn, id)) { await conn.rollback(); return erro(res, 'Já existe uma multa lançada para esta parcela. Edite ou remova a existente.'); }
 
-    const v = calcularValoresMulta(parc, req.body, 'A multa');
+    const parcelaParcerias = await buscarParceriasParcela(conn, id);
+    const v = calcularValoresMulta(parc, parcelaParcerias, req.body, 'A multa');
     const [r] = await conn.execute(
       `INSERT INTO acordo_parcela_multa
         (parcela_id, percentual_juiz, vencimento, valor_bruto, honor_tipo, honor_percentual, honor_valor, valor_liquido,
          repasse_cliente_habilitado, repasse_cliente_tipo, repasse_cliente_pessoa_id, repasse_cliente_conta_id,
-         parceria_pessoa_tipo, parceria_pessoa_id, parceria_tipo, parceria_percentual, parceria_valor,
          repasse_parceiro_habilitado, status, criado_por)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendente', ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendente', ?)`,
       [id, v.percentual_juiz, v.vencimento, v.valor_bruto, v.honor_tipo, v.honor_percentual, v.honor_valor, v.valor_liquido,
        v.repasse_cliente_habilitado, v.repasse_cliente_tipo, v.repasse_cliente_pessoa_id, v.repasse_cliente_conta_id,
-       v.parceria_pessoa_tipo, v.parceria_pessoa_id, v.parceria_tipo, v.parceria_percentual, v.parceria_valor,
        v.repasse_parceiro_habilitado, req.usuario.id]
     );
+    await gravarParceriasMulta(conn, r.insertId, v.parcerias, v.repasse_parceiro_habilitado);
     const dataBR = String(v.vencimento).slice(0, 10).split('-').reverse().join('/');
     await logParcela(conn, id, req.usuario.id, 'multa-lancada', null, null, `Multa lançada: ${fmtReal(v.valor_bruto)} — vencimento ${dataBR}`);
     await auditoria.registrar(req.usuario.id, 'acordo_parcela', 'multa-lancar', id, null, null, conn);
@@ -1784,17 +1979,17 @@ async function editarMulta(req, res) {
     if (!multa) { await conn.rollback(); return naoEncontrado(res, 'Esta parcela não tem multa lançada'); }
     if (multa.status !== 'pendente') { await conn.rollback(); return erro(res, 'A multa já foi recebida e não pode mais ser editada.'); }
 
-    const v = calcularValoresMulta(parc, req.body, 'A multa');
+    const parcelaParcerias = await buscarParceriasParcela(conn, id);
+    const v = calcularValoresMulta(parc, parcelaParcerias, req.body, 'A multa');
     await conn.execute(
       `UPDATE acordo_parcela_multa SET percentual_juiz=?, vencimento=?, valor_bruto=?, honor_tipo=?, honor_percentual=?,
          honor_valor=?, valor_liquido=?, repasse_cliente_habilitado=?, repasse_cliente_tipo=?, repasse_cliente_pessoa_id=?,
-         repasse_cliente_conta_id=?, parceria_pessoa_tipo=?, parceria_pessoa_id=?, parceria_tipo=?, parceria_percentual=?,
-         parceria_valor=?, repasse_parceiro_habilitado=? WHERE parcela_id=?`,
+         repasse_cliente_conta_id=?, repasse_parceiro_habilitado=? WHERE parcela_id=?`,
       [v.percentual_juiz, v.vencimento, v.valor_bruto, v.honor_tipo, v.honor_percentual, v.honor_valor, v.valor_liquido,
        v.repasse_cliente_habilitado, v.repasse_cliente_tipo, v.repasse_cliente_pessoa_id, v.repasse_cliente_conta_id,
-       v.parceria_pessoa_tipo, v.parceria_pessoa_id, v.parceria_tipo, v.parceria_percentual, v.parceria_valor,
        v.repasse_parceiro_habilitado, id]
     );
+    await gravarParceriasMulta(conn, multa.id, v.parcerias, v.repasse_parceiro_habilitado);
     const dataBR = String(v.vencimento).slice(0, 10).split('-').reverse().join('/');
     await logParcela(conn, id, req.usuario.id, 'multa-editada', null, null, `Multa editada: ${fmtReal(v.valor_bruto)} — vencimento ${dataBR}`);
     await auditoria.registrar(req.usuario.id, 'acordo_parcela', 'multa-editar', id, null, null, conn);
@@ -1901,7 +2096,10 @@ async function desfazerMulta(req, res) {
     const multa = await buscarMultaDaParcela(conn, id, true);
     if (!multa) { await conn.rollback(); return naoEncontrado(res, 'Esta parcela não tem multa lançada'); }
     if (multa.status !== 'pago') { await conn.rollback(); return erro(res, 'A multa não está recebida'); }
-    if (multa.repasse_cliente_em || multa.repasse_parceiro_em) {
+    const [repParc] = await conn.execute(
+      'SELECT COUNT(*) AS n FROM acordo_parcela_multa_parceria WHERE multa_id = ? AND repasse_em IS NOT NULL', [multa.id]
+    );
+    if (multa.repasse_cliente_em || repParc[0].n > 0) {
       await conn.rollback();
       return erro(res, 'Desfaça os repasses da multa (cliente/parceiro) antes de desfazer o recebimento dela');
     }
@@ -1924,9 +2122,10 @@ async function desfazerMulta(req, res) {
   }
 }
 
-// PUT /api/financeiro/parcela/:id/multa/repasse — repassa a multa ao cliente OU ao parceiro
+// PUT /api/financeiro/parcela/:id/multa/repasse — repassa a multa ao cliente OU a um parceiro
 // (só depois de recebida). Mesma mecânica de registrarRepasse, aplicada à multa da parcela.
 async function registrarRepasseMulta(req, res) {
+  if (req.body.tipo === 'parceiro') return registrarRepasseMultaParceiro(req, res);
   const { id } = req.params;
   const { tipo, data, forma_id, conta_financeira_id, conta_bancaria_id, beneficiario_tipo, beneficiario_id, destino_tipo, observacao } = req.body;
   const cfg = COLS_REPASSE[tipo];
@@ -1951,43 +2150,21 @@ async function registrarRepasseMulta(req, res) {
     if (!rows.length) { await conn.rollback(); return naoEncontrado(res, 'Esta parcela não tem multa lançada'); }
     const multa = rows[0];
     if (multa.status !== 'pago') { await conn.rollback(); return erro(res, 'Registre o recebimento da multa antes de repassar'); }
-    if (tipo === 'cliente' && !multa.repasse_cliente_habilitado) { await conn.rollback(); return erro(res, 'Esta multa não está habilitada para repasse ao cliente'); }
-    if (tipo === 'parceiro' && (!multa.repasse_parceiro_habilitado || !multa.parceria_pessoa_id)) { await conn.rollback(); return erro(res, 'Esta multa não está habilitada para repasse ao parceiro'); }
+    if (!multa.repasse_cliente_habilitado) { await conn.rollback(); return erro(res, 'Esta multa não está habilitada para repasse ao cliente'); }
     if (multa[cfg.em]) { await conn.rollback(); return erro(res, `Repasse da multa ao ${cfg.rotulo} já registrado`); }
-    const valorRepasse = tipo === 'cliente' ? Number(multa.valor_liquido) : Number(multa.parceria_valor);
+    const valorRepasse = Number(multa.valor_liquido);
     if (valorRepasse <= 0) { await conn.rollback(); return erro(res, `Não há valor de repasse ao ${cfg.rotulo} nesta multa.`); }
 
-    const tipoDestino = destino_tipo === 'em_maos' ? 'em_maos' : 'bancaria';
-    const contaEscritorio = await resolverContaEscritorio(conn, conta_financeira_id);
-    const tipoContaDestino = tipoDestino === 'em_maos' ? 'especie' : 'bancaria';
-    const formaPagamento = await resolverFormaPagamento(conn, formaId, tipoContaDestino);
-    if (formaPagamento.uso_permitido !== 'ambos' && formaPagamento.uso_permitido !== (tipoDestino === 'em_maos' ? 'especie' : 'financeira')) {
-      throw erroValidacaoFinanceiro(tipoDestino === 'em_maos'
-        ? 'O repasse em mãos exige uma forma de pagamento disponível para dinheiro em espécie.'
-        : 'O repasse para conta bancária exige uma forma de pagamento disponível para instituição financeira.');
-    }
-    const destinoTipo = tipo === 'cliente' ? (beneficiario_tipo || multa.repasse_cliente_tipo) : multa.parceria_pessoa_tipo;
-    const destinoPessoa = tipo === 'cliente' ? (beneficiario_id || multa.repasse_cliente_pessoa_id) : multa.parceria_pessoa_id;
-    if (!tiposPessoa.has(destinoTipo) || !inteiroPositivo(destinoPessoa)) {
-      throw erroValidacaoFinanceiro('Informe o beneficiário do repasse.');
-    }
-    const destinoConta = tipoDestino === 'bancaria' ? (conta_bancaria_id || multa[cfg.contaDestino]) : null;
-    const contaDestino = tipoDestino === 'bancaria'
-      ? await resolverContaPessoa(conn, destinoTipo, destinoPessoa, destinoConta)
-      : null;
-    const nomeBeneficiario = tipo === 'parceiro'
-      ? await resolverNomePessoa(conn, multa.parceria_pessoa_tipo, multa.parceria_pessoa_id)
-      : await resolverNomePessoa(conn, destinoTipo, destinoPessoa);
-    const snapshot = tipoDestino === 'bancaria'
-      ? JSON.stringify({ tipo: destinoTipo, pessoa_id: Number(destinoPessoa), conta_id: contaDestino.id,
-        titular: contaDestino.titular, documento_titular: contaDestino.documento_titular,
-        instituicao: contaDestino.instituicao_nome, agencia: contaDestino.agencia, numero: contaDestino.numero,
-        digito: contaDestino.digito, chave_pix: contaDestino.chave_pix, conta_terceiro: !!contaDestino.conta_terceiro,
-        observacao: contaDestino.observacao || null })
-      : JSON.stringify({ tipo: destinoTipo, pessoa_id: Number(destinoPessoa), titular: nomeBeneficiario, destino: 'em_maos' });
+    const destinoTipo = beneficiario_tipo || multa.repasse_cliente_tipo;
+    const destinoPessoa = beneficiario_id || multa.repasse_cliente_pessoa_id;
+    const m = await montarRepasse(conn, {
+      formaId, contaFinanceiraId: conta_financeira_id, destinoTipoBruto: destino_tipo,
+      destinoPessoaTipo: destinoTipo, destinoPessoaId: destinoPessoa,
+      contaBancariaId: conta_bancaria_id || multa[cfg.contaDestino],
+    });
     await conn.execute(`UPDATE acordo_parcela_multa SET ${cfg.em} = ?, ${cfg.forma} = ?, ${cfg.por} = ?,
       ${cfg.contaEscritorio} = ?, ${cfg.contaDestino} = ?, ${cfg.destinoTipo} = ?, ${cfg.snapshot} = ?, ${cfg.observacao} = ? WHERE parcela_id = ?`,
-      [dataRep, formaId, req.usuario.id, contaEscritorio.id, contaDestino ? contaDestino.id : null, tipoDestino, snapshot, observacaoRepasse || null, id]);
+      [dataRep, formaId, req.usuario.id, m.contaEscritorio.id, m.contaDestino ? m.contaDestino.id : null, m.tipoDestino, m.snapshot, observacaoRepasse || null, id]);
 
     const [accNum] = await conn.execute(
       'SELECT COUNT(*) AS n FROM acordo WHERE processo_id = ? AND tipo = ? AND id <= ?',
@@ -1995,21 +2172,19 @@ async function registrarRepasseMulta(req, res) {
     );
     const numeroAcordo = accNum[0].n;
     const palavraAcordo = palavraDoTipo(multa.acordo_tipo);
-    const nomeDestino = nomeBeneficiario || (tipo === 'cliente' ? 'cliente' : 'parceiro');
-    const origemLancamento = tipo === 'cliente' ? ORIGEM_MULTA_REP_CLIENTE : ORIGEM_MULTA_REP_PARCEIRO;
+    const nomeDestino = m.nomeBeneficiario || 'cliente';
     await conn.execute(
       `INSERT INTO conta_corrente (processo_id, parcela_id, data, descricao, tipo, valor, origem, usuario_id, conta_financeira_id)
        VALUES (?, ?, ?, ?, 'saida', ?, ?, ?, ?)`,
       [multa.processo_id, id, dataRep,
-      `Repasse da multa ao ${tipo === 'cliente' ? 'cliente' : 'parceiro'} ${nomeDestino}${tipoDestino === 'em_maos' ? ' — em mãos' : ''} — parc ${multa.numero}/${multa.total_parcelas} do ${palavraAcordo} ${numeroAcordo}`,
-       valorRepasse, origemLancamento, req.usuario.id, contaEscritorio.id]
+      `Repasse da multa ao cliente ${nomeDestino}${m.tipoDestino === 'em_maos' ? ' — em mãos' : ''} — parc ${multa.numero}/${multa.total_parcelas} do ${palavraAcordo} ${numeroAcordo}`,
+       valorRepasse, ORIGEM_MULTA_REP_CLIENTE, req.usuario.id, m.contaEscritorio.id]
     );
 
-    const formaNome = formaPagamento.nome;
     const dataBR = String(dataRep).slice(0, 10).split('-').reverse().join('/');
     await logParcela(conn, id, req.usuario.id, `multa-rep-${cfg.rotulo}`, null, null,
-      `Repasse da multa ao ${cfg.rotulo} em ${dataBR}${formaNome ? ' (' + formaNome + ')' : ''}${tipoDestino === 'em_maos' ? ' — entregue em mãos' : ''} — ${contaEscritorio.nome}${observacaoRepasse ? ' — Obs.: ' + observacaoRepasse : ''}`);
-    await auditoria.registrar(req.usuario.id, 'acordo_parcela', `multa-rep-${tipo === 'cliente' ? 'cli' : 'par'}`, id, null, null, conn);
+      `Repasse da multa ao ${cfg.rotulo} em ${dataBR}${m.formaPagamento.nome ? ' (' + m.formaPagamento.nome + ')' : ''}${m.tipoDestino === 'em_maos' ? ' — entregue em mãos' : ''} — ${m.contaEscritorio.nome}${observacaoRepasse ? ' — Obs.: ' + observacaoRepasse : ''}`);
+    await auditoria.registrar(req.usuario.id, 'acordo_parcela', 'multa-rep-cli', id, null, null, conn);
     await conn.commit();
     return sucesso(res, null, `Repasse da multa ao ${cfg.rotulo} registrado`);
   } catch (err) {
@@ -2021,8 +2196,79 @@ async function registrarRepasseMulta(req, res) {
   }
 }
 
-// PUT /api/financeiro/parcela/:id/multa/repasse/desfazer — desfaz o repasse da multa ao cliente OU ao parceiro.
+// Repasse a UM parceiro da multa (pode haver vários; `parceria_id` diz qual —
+// identifica a linha de acordo_parcela_multa_parceria, não a da parcela).
+async function registrarRepasseMultaParceiro(req, res) {
+  const { id } = req.params;
+  const { data, forma_id, conta_financeira_id, conta_bancaria_id, destino_tipo, observacao, parceria_id } = req.body;
+  const dataRep = data || hojeBrasilia();
+  const formaId = (forma_id != null && forma_id !== '' && !isNaN(parseInt(forma_id, 10))) ? parseInt(forma_id, 10) : null;
+  const observacaoRepasse = String(observacao || '').trim();
+  if (observacaoRepasse.length > 1000) return erro(res, 'A observação do repasse pode ter no máximo 1.000 caracteres.');
+  const parceriaId = lerIdFin(parceria_id);
+  if (!parceriaId) return erro(res, 'Informe qual parceiro está sendo repassado.');
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [rows] = await conn.execute(
+      `SELECT amp.*, m.status AS multa_status, m.repasse_parceiro_habilitado, ap.numero, a.processo_id, a.tipo AS acordo_tipo, a.id AS acordo_id,
+              (SELECT COUNT(*) FROM acordo_parcela x WHERE x.acordo_id = ap.acordo_id) AS total_parcelas
+         FROM acordo_parcela_multa_parceria amp
+         JOIN acordo_parcela_multa m ON m.id = amp.multa_id
+         JOIN acordo_parcela ap ON ap.id = m.parcela_id
+         JOIN acordo a ON a.id = ap.acordo_id
+        WHERE amp.id = ? AND m.parcela_id = ? FOR UPDATE`, [parceriaId, id]
+    );
+    if (!rows.length) { await conn.rollback(); return naoEncontrado(res, 'Parceiro desta multa não encontrado'); }
+    const parceria = rows[0];
+    if (parceria.multa_status !== 'pago') { await conn.rollback(); return erro(res, 'Registre o recebimento da multa antes de repassar'); }
+    if (!parceria.repasse_parceiro_habilitado || !parceria.habilitado) { await conn.rollback(); return erro(res, 'Esta multa não está habilitada para repasse a este parceiro'); }
+    if (parceria.repasse_em) { await conn.rollback(); return erro(res, 'Repasse a este parceiro já registrado'); }
+    const valorRepasse = Number(parceria.valor);
+    if (valorRepasse <= 0) { await conn.rollback(); return erro(res, 'Não há valor de repasse para este parceiro nesta multa.'); }
+
+    const m = await montarRepasse(conn, {
+      formaId, contaFinanceiraId: conta_financeira_id, destinoTipoBruto: destino_tipo,
+      destinoPessoaTipo: parceria.pessoa_tipo, destinoPessoaId: parceria.pessoa_id,
+      contaBancariaId: conta_bancaria_id || parceria.repasse_conta_id,
+    });
+    await conn.execute(
+      `UPDATE acordo_parcela_multa_parceria SET repasse_em=?, repasse_forma_id=?, repasse_por=?, repasse_conta_financeira_id=?,
+         repasse_conta_id=?, repasse_destino_tipo=?, repasse_destino_snapshot=?, repasse_observacao=? WHERE id=?`,
+      [dataRep, formaId, req.usuario.id, m.contaEscritorio.id, m.contaDestino ? m.contaDestino.id : null, m.tipoDestino, m.snapshot, observacaoRepasse || null, parceriaId]
+    );
+    const [accNum] = await conn.execute(
+      'SELECT COUNT(*) AS n FROM acordo WHERE processo_id = ? AND tipo = ? AND id <= ?',
+      [parceria.processo_id, parceria.acordo_tipo, parceria.acordo_id]
+    );
+    const numeroAcordo = accNum[0].n;
+    const palavraAcordo = palavraDoTipo(parceria.acordo_tipo);
+    await conn.execute(
+      `INSERT INTO conta_corrente (processo_id, parcela_id, parceria_id, data, descricao, tipo, valor, origem, usuario_id, conta_financeira_id)
+       VALUES (?, ?, ?, ?, ?, 'saida', ?, ?, ?, ?)`,
+      [parceria.processo_id, id, parceriaId, dataRep,
+       `Repasse da multa ao parceiro ${m.nomeBeneficiario || 'parceiro'}${m.tipoDestino === 'em_maos' ? ' — em mãos' : ''} — parc ${parceria.numero}/${parceria.total_parcelas} do ${palavraAcordo} ${numeroAcordo}`,
+       valorRepasse, ORIGEM_MULTA_REP_PARCEIRO, req.usuario.id, m.contaEscritorio.id]
+    );
+    const dataBR = String(dataRep).slice(0, 10).split('-').reverse().join('/');
+    await logParcela(conn, id, req.usuario.id, 'multa-rep-parceiro', null, null,
+      `Repasse da multa ao parceiro ${m.nomeBeneficiario || ''} em ${dataBR}${m.formaPagamento.nome ? ' (' + m.formaPagamento.nome + ')' : ''}${m.tipoDestino === 'em_maos' ? ' — entregue em mãos' : ''} — ${m.contaEscritorio.nome}${observacaoRepasse ? ' — Obs.: ' + observacaoRepasse : ''}`);
+    await auditoria.registrar(req.usuario.id, 'acordo_parcela', 'multa-rep-par', id, null, null, conn);
+    await conn.commit();
+    return sucesso(res, null, 'Repasse da multa ao parceiro registrado');
+  } catch (err) {
+    await conn.rollback();
+    if (err.codigoValidacaoFinanceiro) return erro(res, err.message, 422);
+    return erroInterno(res, err);
+  } finally {
+    conn.release();
+  }
+}
+
+// PUT /api/financeiro/parcela/:id/multa/repasse/desfazer — desfaz o repasse da multa ao cliente OU a um parceiro.
 async function desfazerRepasseMulta(req, res) {
+  if (req.body.tipo === 'parceiro') return desfazerRepasseMultaParceiro(req, res);
   const { id } = req.params;
   const { tipo } = req.body;
   const cfg = COLS_REPASSE[tipo];
@@ -2035,14 +2281,48 @@ async function desfazerRepasseMulta(req, res) {
     if (!multa) { await conn.rollback(); return naoEncontrado(res, 'Esta parcela não tem multa lançada'); }
     if (!multa[cfg.em]) { await conn.rollback(); return erro(res, `Não há repasse da multa ao ${cfg.rotulo} para desfazer`); }
 
-    const origemLancamento = tipo === 'cliente' ? ORIGEM_MULTA_REP_CLIENTE : ORIGEM_MULTA_REP_PARCEIRO;
-    await conn.execute('DELETE FROM conta_corrente WHERE parcela_id=? AND origem=?', [id, origemLancamento]);
+    await conn.execute('DELETE FROM conta_corrente WHERE parcela_id=? AND origem=?', [id, ORIGEM_MULTA_REP_CLIENTE]);
     await conn.execute(`UPDATE acordo_parcela_multa SET ${cfg.em}=NULL, ${cfg.forma}=NULL, ${cfg.por}=NULL,
       ${cfg.contaEscritorio}=NULL, ${cfg.contaDestino}=NULL, ${cfg.destinoTipo}=NULL, ${cfg.snapshot}=NULL, ${cfg.observacao}=NULL WHERE parcela_id=?`, [id]);
     await logParcela(conn, id, req.usuario.id, `multa-rep-${cfg.rotulo}-desfeito`, null, null, `Repasse da multa ao ${cfg.rotulo} desfeito`);
-    await auditoria.registrar(req.usuario.id, 'acordo_parcela', `multa-rep-${tipo === 'cliente' ? 'cli' : 'par'}-des`, id, null, null, conn);
+    await auditoria.registrar(req.usuario.id, 'acordo_parcela', 'multa-rep-cli-des', id, null, null, conn);
     await conn.commit();
     return sucesso(res, null, `Repasse da multa ao ${cfg.rotulo} desfeito`);
+  } catch (err) {
+    await conn.rollback();
+    return erroInterno(res, err);
+  } finally {
+    conn.release();
+  }
+}
+
+// Desfaz o repasse de UM parceiro da multa (`parceria_id` diz qual).
+async function desfazerRepasseMultaParceiro(req, res) {
+  const { id } = req.params;
+  const parceriaId = lerIdFin(req.body.parceria_id);
+  if (!parceriaId) return erro(res, 'Informe qual parceiro está sendo desfeito.');
+
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [rows] = await conn.execute(
+      `SELECT amp.* FROM acordo_parcela_multa_parceria amp
+         JOIN acordo_parcela_multa m ON m.id = amp.multa_id
+        WHERE amp.id = ? AND m.parcela_id = ? FOR UPDATE`, [parceriaId, id]
+    );
+    if (!rows.length) { await conn.rollback(); return naoEncontrado(res, 'Parceiro desta multa não encontrado'); }
+    if (!rows[0].repasse_em) { await conn.rollback(); return erro(res, 'Não há repasse a este parceiro para desfazer'); }
+
+    await conn.execute('DELETE FROM conta_corrente WHERE parcela_id=? AND origem=? AND parceria_id=?', [id, ORIGEM_MULTA_REP_PARCEIRO, parceriaId]);
+    await conn.execute(
+      `UPDATE acordo_parcela_multa_parceria SET repasse_em=NULL, repasse_forma_id=NULL, repasse_por=NULL,
+         repasse_conta_financeira_id=NULL, repasse_conta_id=NULL, repasse_destino_tipo=NULL,
+         repasse_destino_snapshot=NULL, repasse_observacao=NULL WHERE id=?`, [parceriaId]
+    );
+    await logParcela(conn, id, req.usuario.id, 'multa-rep-parceiro-desfeito', null, null, 'Repasse da multa ao parceiro desfeito');
+    await auditoria.registrar(req.usuario.id, 'acordo_parcela', 'multa-rep-par-des', id, null, null, conn);
+    await conn.commit();
+    return sucesso(res, null, 'Repasse da multa ao parceiro desfeito');
   } catch (err) {
     await conn.rollback();
     return erroInterno(res, err);
@@ -2068,15 +2348,8 @@ async function listarRepassesPendentes(req, res) {
     if (fp.erro) return erro(res, fp.erro, 400);
     const [rows] = await pool.execute(
       `SELECT ap.id, ap.numero, ap.recebido_em, ap.valor_liquido,
-              ap.parceria_pessoa_tipo, ap.parceria_pessoa_id, ap.parceria_valor,
               ap.repasse_cliente_tipo, ap.repasse_cliente_pessoa_id, ap.repasse_cliente_conta_id,
-              ap.repasse_cliente_em, ap.repasse_parceiro_em,
-              ap.repasse_cliente_destino_tipo, ap.repasse_parceiro_destino_tipo,
-              CASE ap.parceria_pessoa_tipo
-                WHEN 'fisica'   THEN (SELECT pf.nome         FROM pessoas_fisicas   pf WHERE pf.id = ap.parceria_pessoa_id)
-                WHEN 'juridica' THEN (SELECT pj.razao_social FROM pessoas_juridicas pj WHERE pj.id = ap.parceria_pessoa_id)
-                ELSE NULL
-              END AS parceria_nome,
+              ap.repasse_cliente_em, ap.repasse_cliente_destino_tipo,
               a.processo_id, a.tipo AS acordo_tipo,
               a.beneficiario_cliente_tipo AS acordo_cliente_tipo, a.beneficiario_cliente_id AS acordo_cliente_id,
               a.beneficiario_cliente_conta_id AS acordo_cliente_conta_id,
@@ -2090,21 +2363,14 @@ async function listarRepassesPendentes(req, res) {
        WHERE ap.status = 'pago'
          AND (
            (ap.valor_liquido > 0 AND ap.repasse_cliente_em IS NULL)
-           OR (ap.parceria_pessoa_id IS NOT NULL AND ap.repasse_parceiro_em IS NULL)
+           OR EXISTS (SELECT 1 FROM acordo_parcela_parceria app WHERE app.parcela_id = ap.id AND app.valor > 0 AND app.repasse_em IS NULL)
          )${fp.sql}
        ORDER BY ap.recebido_em ASC, p.numProc ASC, ap.numero ASC`, fp.params
     );
     const [multaRows] = await pool.execute(
-      `SELECT m.parcela_id AS id, ap.numero, m.recebido_em, m.valor_liquido,
-              m.parceria_pessoa_tipo, m.parceria_pessoa_id, m.parceria_valor,
+      `SELECT m.id AS multa_id, m.parcela_id AS id, ap.numero, m.recebido_em, m.valor_liquido,
               m.repasse_cliente_tipo, m.repasse_cliente_pessoa_id, m.repasse_cliente_conta_id,
-              m.repasse_cliente_em, m.repasse_parceiro_em,
-              m.repasse_cliente_destino_tipo, m.repasse_parceiro_destino_tipo,
-              CASE m.parceria_pessoa_tipo
-                WHEN 'fisica'   THEN (SELECT pf.nome         FROM pessoas_fisicas   pf WHERE pf.id = m.parceria_pessoa_id)
-                WHEN 'juridica' THEN (SELECT pj.razao_social FROM pessoas_juridicas pj WHERE pj.id = m.parceria_pessoa_id)
-                ELSE NULL
-              END AS parceria_nome,
+              m.repasse_cliente_em, m.repasse_cliente_destino_tipo, m.repasse_cliente_habilitado,
               a.processo_id, a.tipo AS acordo_tipo,
               a.beneficiario_cliente_tipo AS acordo_cliente_tipo, a.beneficiario_cliente_id AS acordo_cliente_id,
               a.beneficiario_cliente_conta_id AS acordo_cliente_conta_id,
@@ -2119,10 +2385,20 @@ async function listarRepassesPendentes(req, res) {
        WHERE m.status = 'pago'
          AND (
            (m.repasse_cliente_habilitado = 1 AND m.valor_liquido > 0 AND m.repasse_cliente_em IS NULL)
-           OR (m.repasse_parceiro_habilitado = 1 AND m.parceria_pessoa_id IS NOT NULL AND m.repasse_parceiro_em IS NULL)
+           OR EXISTS (SELECT 1 FROM acordo_parcela_multa_parceria amp WHERE amp.multa_id = m.id AND amp.habilitado = 1 AND amp.valor > 0 AND amp.repasse_em IS NULL)
          )${fp.sql}
        ORDER BY m.recebido_em ASC, p.numProc ASC, ap.numero ASC`, fp.params
     );
+    // Anexa, em cada linha, a lista de parceiros com repasse ainda pendente (zero, um ou vários).
+    const parceriasParcela = await buscarParcerias('acordo_parcela_parceria', 'parcela_id', rows.map(r => r.id));
+    for (const r of rows) {
+      r.parcerias_pendentes = (parceriasParcela.get(r.id) || []).filter(pp => Number(pp.valor) > 0 && !pp.repasse_em);
+    }
+    const parceriasMulta = await buscarParcerias('acordo_parcela_multa_parceria', 'multa_id', multaRows.map(r => r.multa_id));
+    for (const r of multaRows) {
+      r.parcerias_pendentes = (parceriasMulta.get(r.multa_id) || []).filter(pp => pp.habilitado && Number(pp.valor) > 0 && !pp.repasse_em);
+      delete r.multa_id;
+    }
     return sucesso(res, [...rows.map(r => ({ ...r, origem: 'parcela' })), ...multaRows.map(r => ({ ...r, origem: 'multa' }))]);
   } catch (err) {
     return erroInterno(res, err);
@@ -2136,18 +2412,10 @@ async function listarRepassesConcluidos(req, res) {
     const fp = filtroProcessoRepasses(req);
     if (fp.erro) return erro(res, fp.erro, 400);
     const [rows] = await pool.execute(
-      `SELECT ap.id, ap.numero, ap.valor_liquido, ap.parceria_pessoa_id, ap.parceria_valor,
-              ap.repasse_cliente_em, ap.repasse_parceiro_em,
-              ap.repasse_cliente_observacao, ap.repasse_parceiro_observacao,
-              CASE ap.parceria_pessoa_tipo
-                WHEN 'fisica'   THEN (SELECT pf.nome         FROM pessoas_fisicas   pf WHERE pf.id = ap.parceria_pessoa_id)
-                WHEN 'juridica' THEN (SELECT pj.razao_social FROM pessoas_juridicas pj WHERE pj.id = ap.parceria_pessoa_id)
-                ELSE NULL
-              END AS parceria_nome,
+      `SELECT ap.id, ap.numero, ap.valor_liquido,
+              ap.repasse_cliente_em, ap.repasse_cliente_observacao,
               (SELECT fp.nome FROM forma_pagamento fp WHERE fp.id = ap.repasse_cliente_forma_id)  AS repasse_cliente_forma_nome,
-              (SELECT fp.nome FROM forma_pagamento fp WHERE fp.id = ap.repasse_parceiro_forma_id) AS repasse_parceiro_forma_nome,
               uc.nome AS repasse_cliente_por_nome,
-              up.nome AS repasse_parceiro_por_nome,
               a.processo_id, a.tipo AS acordo_tipo,
               (SELECT COUNT(*) FROM acordo_parcela ap2 WHERE ap2.acordo_id = ap.acordo_id) AS total_parcelas,
               (SELECT COUNT(*) FROM acordo a2 WHERE a2.processo_id = a.processo_id AND a2.tipo = a.tipo AND a2.id <= a.id) AS numero_acordo,
@@ -2157,25 +2425,17 @@ async function listarRepassesConcluidos(req, res) {
        JOIN tblproc p   ON a.processo_id = p.id
        JOIN tblpasta pa ON p.pasta_id = pa.id
        LEFT JOIN usuarios uc ON ap.repasse_cliente_por  = uc.id
-       LEFT JOIN usuarios up ON ap.repasse_parceiro_por = up.id
-       WHERE (ap.repasse_cliente_em IS NOT NULL OR ap.repasse_parceiro_em IS NOT NULL)${fp.sql}
-       ORDER BY GREATEST(COALESCE(ap.repasse_cliente_em,'1900-01-01'), COALESCE(ap.repasse_parceiro_em,'1900-01-01')) DESC,
+       WHERE (ap.repasse_cliente_em IS NOT NULL OR EXISTS (SELECT 1 FROM acordo_parcela_parceria app WHERE app.parcela_id = ap.id AND app.repasse_em IS NOT NULL))${fp.sql}
+       ORDER BY GREATEST(COALESCE(ap.repasse_cliente_em,'1900-01-01'),
+                 COALESCE((SELECT MAX(app.repasse_em) FROM acordo_parcela_parceria app WHERE app.parcela_id = ap.id),'1900-01-01')) DESC,
                 p.numProc ASC, ap.numero ASC
        LIMIT 300`, fp.params
     );
     const [multaRows] = await pool.execute(
-      `SELECT m.parcela_id AS id, ap.numero, m.valor_liquido, m.parceria_pessoa_id, m.parceria_valor,
-              m.repasse_cliente_em, m.repasse_parceiro_em,
-              m.repasse_cliente_observacao, m.repasse_parceiro_observacao,
-              CASE m.parceria_pessoa_tipo
-                WHEN 'fisica'   THEN (SELECT pf.nome         FROM pessoas_fisicas   pf WHERE pf.id = m.parceria_pessoa_id)
-                WHEN 'juridica' THEN (SELECT pj.razao_social FROM pessoas_juridicas pj WHERE pj.id = m.parceria_pessoa_id)
-                ELSE NULL
-              END AS parceria_nome,
+      `SELECT m.id AS multa_id, m.parcela_id AS id, ap.numero, m.valor_liquido,
+              m.repasse_cliente_em, m.repasse_cliente_observacao,
               (SELECT fp.nome FROM forma_pagamento fp WHERE fp.id = m.repasse_cliente_forma_id)  AS repasse_cliente_forma_nome,
-              (SELECT fp.nome FROM forma_pagamento fp WHERE fp.id = m.repasse_parceiro_forma_id) AS repasse_parceiro_forma_nome,
               uc.nome AS repasse_cliente_por_nome,
-              up.nome AS repasse_parceiro_por_nome,
               a.processo_id, a.tipo AS acordo_tipo,
               (SELECT COUNT(*) FROM acordo_parcela ap2 WHERE ap2.acordo_id = ap.acordo_id) AS total_parcelas,
               (SELECT COUNT(*) FROM acordo a2 WHERE a2.processo_id = a.processo_id AND a2.tipo = a.tipo AND a2.id <= a.id) AS numero_acordo,
@@ -2186,12 +2446,22 @@ async function listarRepassesConcluidos(req, res) {
        JOIN tblproc p   ON a.processo_id = p.id
        JOIN tblpasta pa ON p.pasta_id = pa.id
        LEFT JOIN usuarios uc ON m.repasse_cliente_por  = uc.id
-       LEFT JOIN usuarios up ON m.repasse_parceiro_por = up.id
-       WHERE (m.repasse_cliente_em IS NOT NULL OR m.repasse_parceiro_em IS NOT NULL)${fp.sql}
-       ORDER BY GREATEST(COALESCE(m.repasse_cliente_em,'1900-01-01'), COALESCE(m.repasse_parceiro_em,'1900-01-01')) DESC,
+       WHERE (m.repasse_cliente_em IS NOT NULL OR EXISTS (SELECT 1 FROM acordo_parcela_multa_parceria amp WHERE amp.multa_id = m.id AND amp.repasse_em IS NOT NULL))${fp.sql}
+       ORDER BY GREATEST(COALESCE(m.repasse_cliente_em,'1900-01-01'),
+                 COALESCE((SELECT MAX(amp.repasse_em) FROM acordo_parcela_multa_parceria amp WHERE amp.multa_id = m.id),'1900-01-01')) DESC,
                 p.numProc ASC, ap.numero ASC
        LIMIT 300`, fp.params
     );
+    // Anexa, em cada linha, a lista de parceiros com repasse já feito (zero, um ou vários).
+    const parceriasParcela = await buscarParcerias('acordo_parcela_parceria', 'parcela_id', rows.map(r => r.id));
+    for (const r of rows) {
+      r.parcerias_feitas = (parceriasParcela.get(r.id) || []).filter(pp => pp.repasse_em);
+    }
+    const parceriasMulta = await buscarParcerias('acordo_parcela_multa_parceria', 'multa_id', multaRows.map(r => r.multa_id));
+    for (const r of multaRows) {
+      r.parcerias_feitas = (parceriasMulta.get(r.multa_id) || []).filter(pp => pp.repasse_em);
+      delete r.multa_id;
+    }
     return sucesso(res, [...rows.map(r => ({ ...r, origem: 'parcela' })), ...multaRows.map(r => ({ ...r, origem: 'multa' }))]);
   } catch (err) {
     return erroInterno(res, err);
@@ -2220,20 +2490,28 @@ const CONSULTA_FROM_MULTA = `
   JOIN tblpasta pa ON p.pasta_id = pa.id`;
 const consultaFrom = (multa) => (multa ? CONSULTA_FROM_MULTA : CONSULTA_FROM);
 
-// SELECT das colunas exibidas (mesma lista p/ tela e Excel).
+// Tabela/coluna de parceiros (pode haver mais de um) de acordo com o modo parcela/multa da consulta.
+const parceriaTabelaConsulta = (multa) => (multa ? 'acordo_parcela_multa_parceria' : 'acordo_parcela_parceria');
+const parceriaColunaConsulta = (multa) => (multa ? 'multa_id' : 'parcela_id');
+
+// SELECT das colunas exibidas (mesma lista p/ tela e Excel). Soma e nomes dos parceiros vêm de
+// subconsultas (pode haver mais de um parceiro por parcela/multa).
 const consultaSelect = (multa) => `SELECT ap.id, ${multa ? 'pr.numero' : 'ap.numero'}, ap.vencimento, ap.valor_bruto, ap.honor_valor, ap.valor_liquido,
-       ap.parceria_valor, ap.status, ap.recebido_em,
+       (SELECT COALESCE(SUM(pp.valor),0) FROM ${parceriaTabelaConsulta(multa)} pp WHERE pp.${parceriaColunaConsulta(multa)} = ap.id) AS parceria_valor,
+       ap.status, ap.recebido_em,
        a.tipo AS acordo_tipo, ${multa ? "'multa'" : "'parcela'"} AS linha_tipo,
        (SELECT COUNT(*) FROM acordo_parcela x WHERE x.acordo_id = a.id) AS total_parcelas,
        (SELECT COUNT(*) FROM acordo a2 WHERE a2.processo_id = a.processo_id AND a2.tipo = a.tipo AND a2.id <= a.id) AS numero_acordo,
-       CASE ap.parceria_pessoa_tipo
-         WHEN 'fisica'   THEN (SELECT pf.nome         FROM pessoas_fisicas   pf WHERE pf.id = ap.parceria_pessoa_id)
-         WHEN 'juridica' THEN (SELECT pj.razao_social FROM pessoas_juridicas pj WHERE pj.id = ap.parceria_pessoa_id)
-         ELSE NULL END AS parceria_nome,
+       (SELECT GROUP_CONCAT(COALESCE(pf.nome, pj.razao_social) SEPARATOR ', ')
+          FROM ${parceriaTabelaConsulta(multa)} pp
+          LEFT JOIN pessoas_fisicas   pf ON pp.pessoa_tipo='fisica'   AND pf.id=pp.pessoa_id
+          LEFT JOIN pessoas_juridicas pj ON pp.pessoa_tipo='juridica' AND pj.id=pp.pessoa_id
+         WHERE pp.${parceriaColunaConsulta(multa)} = ap.id) AS parceria_nome,
        p.numProc, p.NomeTituloProc, pa.numPasta` + consultaFrom(multa);
 
-// Monta o WHERE dinâmico parametrizado (só entra a condição do filtro preenchido).
-function montarFiltroConsulta(q) {
+// Monta o WHERE dinâmico parametrizado (só entra a condição do filtro preenchido). `multa` diz se
+// é a consulta de multa por atraso (define a tabela/coluna de parceiros a usar no filtro "parceiro").
+function montarFiltroConsulta(q, multa) {
   const cond = ['1=1'];
   const params = [];
   const like = v => `%${escaparLike(String(v).trim())}%`;   // "%" e "_" digitados são procurados como texto
@@ -2255,8 +2533,10 @@ function montarFiltroConsulta(q) {
   if (TIPOS_ACORDO.includes(q.origem)) { cond.push('a.tipo = ?'); params.push(q.origem); }
 
   if (q.parceiro) {
-    cond.push(`((ap.parceria_pessoa_tipo='fisica'   AND EXISTS(SELECT 1 FROM pessoas_fisicas   pf WHERE pf.id=ap.parceria_pessoa_id AND pf.nome LIKE ?))
-             OR (ap.parceria_pessoa_tipo='juridica' AND EXISTS(SELECT 1 FROM pessoas_juridicas pj WHERE pj.id=ap.parceria_pessoa_id AND pj.razao_social LIKE ?)))`);
+    cond.push(`EXISTS(SELECT 1 FROM ${parceriaTabelaConsulta(multa)} pp
+                 LEFT JOIN pessoas_fisicas   pf ON pp.pessoa_tipo='fisica'   AND pf.id=pp.pessoa_id
+                 LEFT JOIN pessoas_juridicas pj ON pp.pessoa_tipo='juridica' AND pj.id=pp.pessoa_id
+               WHERE pp.${parceriaColunaConsulta(multa)} = ap.id AND (pf.nome LIKE ? OR pj.razao_social LIKE ?))`);
     params.push(like(q.parceiro), like(q.parceiro));
   }
   if (q.autor) {
@@ -2281,9 +2561,9 @@ const ehConsultaDeMulta = (q) => q.origem === 'multa';
 // GET /api/financeiro/consulta — lista paginada + totais (SUM sobre TODO o conjunto filtrado)
 async function consultarFinanceiro(req, res) {
   try {
-    const { where, params } = montarFiltroConsulta(req.query);
-    const { limite: limitInt, offset: offsetInt } = paginacao(req.query, { limitePadrao: 50 });   // página/limite ruins viram o padrão
     const multa = ehConsultaDeMulta(req.query);
+    const { where, params } = montarFiltroConsulta(req.query, multa);
+    const { limite: limitInt, offset: offsetInt } = paginacao(req.query, { limitePadrao: 50 });   // página/limite ruins viram o padrão
 
     const [rows] = await pool.execute(
       `${consultaSelect(multa)} WHERE ${where} ORDER BY ap.vencimento ASC, p.numProc ASC LIMIT ${limitInt} OFFSET ${offsetInt}`,
@@ -2294,7 +2574,7 @@ async function consultarFinanceiro(req, res) {
               COALESCE(SUM(ap.valor_bruto),0)    AS soma_bruto,
               COALESCE(SUM(ap.honor_valor),0)    AS soma_honorario,
               COALESCE(SUM(ap.valor_liquido),0)  AS soma_liquido,
-              COALESCE(SUM(ap.parceria_valor),0) AS soma_parceria
+              COALESCE(SUM((SELECT COALESCE(SUM(pp.valor),0) FROM ${parceriaTabelaConsulta(multa)} pp WHERE pp.${parceriaColunaConsulta(multa)} = ap.id)),0) AS soma_parceria
        ${consultaFrom(multa)} WHERE ${where}`,
       params
     );
@@ -2311,8 +2591,8 @@ async function consultarFinanceiro(req, res) {
 // GET /api/financeiro/consulta/exportar — mesma consulta (sem paginação) em Excel (.xlsx)
 async function exportarConsultaFinanceiro(req, res) {
   try {
-    const { where, params } = montarFiltroConsulta(req.query);
     const multa = ehConsultaDeMulta(req.query);
+    const { where, params } = montarFiltroConsulta(req.query, multa);
     const [rows] = await pool.execute(
       `${consultaSelect(multa)} WHERE ${where} ORDER BY ap.vencimento ASC, p.numProc ASC LIMIT 50000`, params
     );

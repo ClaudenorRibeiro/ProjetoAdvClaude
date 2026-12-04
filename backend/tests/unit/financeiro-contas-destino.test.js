@@ -84,7 +84,7 @@ test('ciclo financeiro registra o bruto ao receber e as saídas somente nos repa
 
 test('repasse preserva observação independente por destinatário e atualiza o extrato em tela', () => {
   assert.match(controller, /repasse_cliente_observacao/);
-  assert.match(controller, /repasse_parceiro_observacao/);
+  assert.match(controller, /acordo_parcela_parceria SET repasse_em=\?, repasse_forma_id=\?, repasse_por=\?, repasse_conta_financeira_id=\?/);
   assert.match(controller, /A observação do repasse pode ter no máximo 1\.000 caracteres/);
   assert.match(controller, /\$\{cfg\.observacao\}=NULL/);
   assert.match(financeiroFront, /Observação do repasse \(opcional\)/);
