@@ -10,10 +10,18 @@ const { PASTA_EXPR, opcoesLista, ORIGEM_ACORDO_EXPR } = require('./comum');
 const ROTULOS_STATUS = { pendente: 'Pendente', pago: 'Recebida', cancelada: 'Cancelada' };
 const ROTULOS_TIPO = { acordo: 'Acordo', alvara: 'Alvará', avulso: 'Recebimento avulso' };
 const ROTULOS_ACORDO = { ativo: 'Ativo', cancelado: 'Cancelado' };
-const PARCEIRO_EXPR = `CASE ap.parceria_pessoa_tipo
-  WHEN 'fisica' THEN (SELECT pf.nome FROM pessoas_fisicas pf WHERE pf.id = ap.parceria_pessoa_id)
-  WHEN 'juridica' THEN (SELECT pj.razao_social FROM pessoas_juridicas pj WHERE pj.id = ap.parceria_pessoa_id)
-  ELSE NULL END`;
+// Pode haver mais de um parceiro por parcela (acordo_parcela_parceria) — nome(s) juntados por vírgula.
+const PARCEIRO_EXPR = `(SELECT GROUP_CONCAT(COALESCE(pf.nome, pj.razao_social) SEPARATOR ', ')
+  FROM acordo_parcela_parceria pp
+  LEFT JOIN pessoas_fisicas   pf ON pp.pessoa_tipo='fisica'   AND pf.id=pp.pessoa_id
+  LEFT JOIN pessoas_juridicas pj ON pp.pessoa_tipo='juridica' AND pj.id=pp.pessoa_id
+ WHERE pp.parcela_id = ap.id)`;
+const PARCERIA_VALOR_EXPR = `(SELECT COALESCE(SUM(valor),0) FROM acordo_parcela_parceria WHERE parcela_id = ap.id)`;
+// Repasse ao(s) parceiro(s): data só aparece quando TODOS os parceiros já foram repassados.
+const REPASSE_PARCEIRO_EM_EXPR = `(SELECT CASE WHEN COUNT(*) = 0 THEN NULL WHEN SUM(repasse_em IS NULL) > 0 THEN NULL ELSE MAX(repasse_em) END
+  FROM acordo_parcela_parceria WHERE parcela_id = ap.id)`;
+const REPASSE_PARCEIRO_PENDENTE_EXPR = `(ap.status = 'pago' AND EXISTS(
+  SELECT 1 FROM acordo_parcela_parceria pp WHERE pp.parcela_id = ap.id AND pp.valor > 0 AND pp.repasse_em IS NULL))`;
 const moeda = (rotulo, coluna) => ({ rotulo, tipo: 'numero', formato: 'moeda', expr: coluna });
 
 module.exports = {
@@ -48,7 +56,7 @@ module.exports = {
     valor_bruto:      moeda('Valor bruto', 'ap.valor_bruto'),
     honorario:        moeda('Honorário', 'ap.honor_valor'),
     valor_liquido:    moeda('Valor líquido (cliente)', 'ap.valor_liquido'),
-    parceria:         moeda('Valor da parceria', 'ap.parceria_valor'),
+    parceria:         moeda('Valor da parceria', PARCERIA_VALOR_EXPR),
     parceiro:         { rotulo: 'Parceiro',            tipo: 'texto', agrupavel: true, expr: PARCEIRO_EXPR },
     recebido_em:      { rotulo: 'Recebida em',         tipo: 'data',  expr: 'ap.recebido_em' },
     forma_recebimento:{ rotulo: 'Forma de recebimento', tipo: 'lista', expr: 'fp.nome', exprFiltro: 'fp.id', juncoes: ['fp'],
@@ -56,9 +64,9 @@ module.exports = {
     conta_recebimento:{ rotulo: 'Conta do escritório que recebeu', tipo: 'lista', expr: 'cf.nome', exprFiltro: 'cf.id', juncoes: ['cf'],
                         opcoes: () => opcoesTabela('SELECT id, nome FROM conta_financeira WHERE ativo = 1 ORDER BY nome') },
     repasse_cliente_em:  { rotulo: 'Repasse ao cliente em',  tipo: 'data', expr: 'ap.repasse_cliente_em' },
-    repasse_parceiro_em: { rotulo: 'Repasse ao parceiro em', tipo: 'data', expr: 'ap.repasse_parceiro_em' },
+    repasse_parceiro_em: { rotulo: 'Repasse ao(s) parceiro(s) em', tipo: 'data', expr: REPASSE_PARCEIRO_EM_EXPR },
     repasse_cliente_pendente:  { rotulo: 'Repasse ao cliente pendente',  tipo: 'booleano', expr: "(ap.status = 'pago' AND ap.valor_liquido > 0 AND ap.repasse_cliente_em IS NULL)" },
-    repasse_parceiro_pendente: { rotulo: 'Repasse ao parceiro pendente', tipo: 'booleano', expr: "(ap.status = 'pago' AND ap.parceria_pessoa_id IS NOT NULL AND ap.repasse_parceiro_em IS NULL)" },
+    repasse_parceiro_pendente: { rotulo: 'Repasse a algum parceiro pendente', tipo: 'booleano', expr: REPASSE_PARCEIRO_PENDENTE_EXPR },
     observacao:       { rotulo: 'Observação da parcela', tipo: 'texto', expr: 'ap.observacao' },
   },
 };

@@ -8,21 +8,28 @@ const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
 // Lê só o que falta em aberto. `conn` pode ser a conexão da transação (os números valem para o momento da gravação).
 async function pendenciasDoProcesso(conn, processoId) {
-  const um = async (sql) => Number((await conn.execute(sql, [processoId]))[0][0].n) || 0;
+  const um = async (sql, params) => Number((await conn.execute(sql, params || [processoId]))[0][0].n) || 0;
   const [parcelas, multas, repassesParcela, repassesMulta, prazos, tarefas, audiencias, pericias, vigilancias] = await Promise.all([
     um(`SELECT COUNT(*) AS n FROM acordo_parcela ap JOIN acordo a ON a.id = ap.acordo_id
          WHERE a.processo_id = ? AND a.status <> 'cancelado' AND ap.status = 'pendente'`),
     um(`SELECT COUNT(*) AS n FROM acordo_parcela_multa m JOIN acordo_parcela ap ON ap.id = m.parcela_id JOIN acordo a ON a.id = ap.acordo_id
          WHERE a.processo_id = ? AND a.status <> 'cancelado' AND m.status = 'pendente'`),
-    // mesmos critérios da lista "Repasses pendentes" do Financeiro (cliente e parceiro contados separados)
-    um(`SELECT COALESCE(SUM((ap.valor_liquido > 0 AND ap.repasse_cliente_em IS NULL)
-                          + (ap.parceria_pessoa_id IS NOT NULL AND ap.repasse_parceiro_em IS NULL)), 0) AS n
-          FROM acordo_parcela ap JOIN acordo a ON a.id = ap.acordo_id
-         WHERE a.processo_id = ? AND ap.status = 'pago'`),
-    um(`SELECT COALESCE(SUM((m.repasse_cliente_habilitado = 1 AND m.valor_liquido > 0 AND m.repasse_cliente_em IS NULL)
-                          + (m.repasse_parceiro_habilitado = 1 AND m.parceria_pessoa_id IS NOT NULL AND m.repasse_parceiro_em IS NULL)), 0) AS n
-          FROM acordo_parcela_multa m JOIN acordo_parcela ap ON ap.id = m.parcela_id JOIN acordo a ON a.id = ap.acordo_id
-         WHERE a.processo_id = ? AND m.status = 'pago'`),
+    // mesmos critérios da lista "Repasses pendentes" do Financeiro (cliente conta 1; cada parceiro pendente conta 1 — pode haver vários)
+    um(`SELECT
+          COALESCE((SELECT COUNT(*) FROM acordo_parcela ap JOIN acordo a ON a.id = ap.acordo_id
+                     WHERE a.processo_id = ? AND ap.status = 'pago' AND ap.valor_liquido > 0 AND ap.repasse_cliente_em IS NULL), 0)
+          + COALESCE((SELECT COUNT(*) FROM acordo_parcela_parceria app
+                       JOIN acordo_parcela ap2 ON ap2.id = app.parcela_id JOIN acordo a2 ON a2.id = ap2.acordo_id
+                      WHERE a2.processo_id = ? AND ap2.status = 'pago' AND app.valor > 0 AND app.repasse_em IS NULL), 0) AS n`,
+       [processoId, processoId]),
+    um(`SELECT
+          COALESCE((SELECT COUNT(*) FROM acordo_parcela_multa m JOIN acordo_parcela ap ON ap.id = m.parcela_id JOIN acordo a ON a.id = ap.acordo_id
+                     WHERE a.processo_id = ? AND m.status = 'pago' AND m.repasse_cliente_habilitado = 1 AND m.valor_liquido > 0 AND m.repasse_cliente_em IS NULL), 0)
+          + COALESCE((SELECT COUNT(*) FROM acordo_parcela_multa_parceria amp
+                       JOIN acordo_parcela_multa m2 ON m2.id = amp.multa_id
+                       JOIN acordo_parcela ap2 ON ap2.id = m2.parcela_id JOIN acordo a2 ON a2.id = ap2.acordo_id
+                      WHERE a2.processo_id = ? AND m2.status = 'pago' AND amp.habilitado = 1 AND amp.valor > 0 AND amp.repasse_em IS NULL), 0) AS n`,
+       [processoId, processoId]),
     um(`SELECT COUNT(*) AS n FROM prazos_processo WHERE processo_id = ? AND COALESCE(status, 'aberto') NOT IN ('concluido', 'cancelado')`),
     um(`SELECT COUNT(*) AS n FROM tarefas WHERE processo_id = ? AND COALESCE(concluida, 0) = 0`),
     um(`SELECT COUNT(*) AS n FROM audiencia WHERE processo_id = ? AND status IN ('agendada', 'adiada')`),

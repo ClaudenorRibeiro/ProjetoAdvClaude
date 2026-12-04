@@ -603,34 +603,51 @@ async function resolverPagamento(parcelaId, usuario, opcoes = {}) {
             a.processo_id, a.descricao AS acordo_descricao, a.valor_total AS acordo_valor_total,
             (SELECT COUNT(*) FROM acordo_parcela x WHERE x.acordo_id = ap.acordo_id) AS total_parcelas,
             (SELECT nome FROM forma_pagamento WHERE id = ap.recebimento_forma_id)     AS forma_receb,
-            (SELECT nome FROM forma_pagamento WHERE id = ap.repasse_cliente_forma_id) AS forma_rep_cli,
-            (SELECT nome FROM forma_pagamento WHERE id = ap.repasse_parceiro_forma_id) AS forma_rep_par,
-            CASE ap.parceria_pessoa_tipo
-              WHEN 'fisica'   THEN (SELECT pf.nome         FROM pessoas_fisicas   pf WHERE pf.id = ap.parceria_pessoa_id)
-              WHEN 'juridica' THEN (SELECT pj.razao_social FROM pessoas_juridicas pj WHERE pj.id = ap.parceria_pessoa_id)
-              ELSE NULL END AS parceria_nome
+            (SELECT nome FROM forma_pagamento WHERE id = ap.repasse_cliente_forma_id) AS forma_rep_cli
      FROM acordo_parcela ap JOIN acordo a ON ap.acordo_id = a.id
      WHERE ap.id = ? LIMIT 1`, [parcelaId]
   );
   if (!rows.length) return null;
   const p = rows[0];
 
+  // Pode haver mais de um parceiro nesta parcela — destinatarioTipo/destinatarioId (quando
+  // informados) dizem qual; sem eles, pega o primeiro (compatibilidade com acordo de um só parceiro).
+  let parceria = null;
+  if (ehParceiro) {
+    const temDestino = opcoes.destinatarioTipo && opcoes.destinatarioId;
+    const [pps] = await pool.execute(
+      `SELECT pp.*,
+              CASE pp.pessoa_tipo
+                WHEN 'fisica'   THEN (SELECT pf.nome         FROM pessoas_fisicas   pf WHERE pf.id = pp.pessoa_id)
+                WHEN 'juridica' THEN (SELECT pj.razao_social FROM pessoas_juridicas pj WHERE pj.id = pp.pessoa_id)
+                ELSE NULL END AS nome,
+              (SELECT nome FROM forma_pagamento WHERE id = pp.repasse_forma_id) AS forma_rep_par
+         FROM acordo_parcela_parceria pp
+        WHERE pp.parcela_id = ?${temDestino ? ' AND pp.pessoa_tipo = ? AND pp.pessoa_id = ?' : ''}
+        LIMIT 1`,
+      temDestino ? [parcelaId, opcoes.destinatarioTipo, Number(opcoes.destinatarioId)] : [parcelaId]
+    );
+    if (!pps.length) return null;
+    parceria = pps[0];
+  }
+
   const proc = await blocoProcessoECliente(p.processo_id);
   const esc = await blocoEscritorio(usuario);
 
-  const valorPago    = ehParceiro ? Number(p.parceria_valor || 0) : Number(p.valor_liquido || 0);
-  const formaRepasse = ehParceiro ? (p.forma_rep_par || '') : (p.forma_rep_cli || '');
-  const dataRepasse  = ehParceiro ? p.repasse_parceiro_em : p.repasse_cliente_em;
+  const valorPago    = ehParceiro ? Number(parceria.valor || 0) : Number(p.valor_liquido || 0);
+  const formaRepasse = ehParceiro ? (parceria.forma_rep_par || '') : (p.forma_rep_cli || '');
+  const dataRepasse  = ehParceiro ? parceria.repasse_em : p.repasse_cliente_em;
+  const nomeParceiro = ehParceiro ? (parceria.nome || '') : '';
 
   const blocoPagamento = {
-    beneficiario_nome:  ehParceiro ? (p.parceria_nome || '') : '',
+    beneficiario_nome:  nomeParceiro,
     valor_pago:         moedaBR(valorPago),
     valor_pago_extenso: valorPorExtenso(valorPago),
     valor_bruto:        moedaBR(p.valor_bruto),
     valor_honorario:    moedaBR(p.honor_valor),
     valor_honorario_extenso: valorPorExtenso(p.honor_valor),
     valor_liquido:      moedaBR(p.valor_liquido),
-    valor_parceria:     moedaBR(p.parceria_valor || 0),
+    valor_parceria:     moedaBR(ehParceiro ? (parceria.valor || 0) : 0),
     forma_pagamento:    formaRepasse,             // ótica do recibo: a forma do repasse
     forma_repasse:      formaRepasse,
     forma_recebimento:  p.forma_receb || '',      // como o réu pagou o escritório
@@ -646,7 +663,7 @@ async function resolverPagamento(parcelaId, usuario, opcoes = {}) {
 
   const dados = { ...(proc ? proc.dados : {}), ...blocoPagamento, ...esc };
 
-  const benef = ehParceiro ? `Parceiro ${p.parceria_nome || ''}`.trim() : 'Cliente';
+  const benef = ehParceiro ? `Parceiro ${nomeParceiro}`.trim() : 'Cliente';
   const refPartes = [];
   if (proc?.numeroProcesso) refPartes.push(`Proc ${proc.numeroProcesso}`);
   if (proc?.clienteNome) refPartes.push(`Cliente ${proc.clienteNome}`);
@@ -675,20 +692,32 @@ async function resolverAcordo(acordoId, usuario, opcoes = {}) {
   const [parcelas] = await pool.execute(
     `SELECT ap.* FROM acordo_parcela ap WHERE ap.acordo_id = ? ORDER BY ap.numero ASC`, [acordoId]
   );
-  const selecionadas = parcelas.filter(p => {
-    if (tipoRecibo === 'cliente') {
-      return p.repasse_cliente_em && p.repasse_cliente_tipo === pessoaTipo && Number(p.repasse_cliente_pessoa_id) === pessoaId;
-    }
-    return p.repasse_parceiro_em && p.parceria_pessoa_tipo === pessoaTipo && Number(p.parceria_pessoa_id) === pessoaId;
-  });
+  if (!parcelas.length) return null;
+
+  // Cliente: repasse mora na própria parcela. Parceiro: pode haver mais de um por parcela —
+  // junta só os repasses JÁ FEITOS a este destinatário, em acordo_parcela_parceria.
+  let selecionadas; let valorPago; let datas;
+  if (tipoRecibo === 'cliente') {
+    selecionadas = parcelas.filter(p => p.repasse_cliente_em && p.repasse_cliente_tipo === pessoaTipo && Number(p.repasse_cliente_pessoa_id) === pessoaId);
+    valorPago = selecionadas.reduce((soma, p) => soma + Number(p.valor_liquido || 0), 0);
+    datas = selecionadas.map(p => p.repasse_cliente_em).filter(Boolean).sort();
+  } else {
+    const ph = parcelas.map(() => '?').join(',');
+    const [pps] = await pool.execute(
+      `SELECT * FROM acordo_parcela_parceria WHERE parcela_id IN (${ph}) AND pessoa_tipo = ? AND pessoa_id = ? AND repasse_em IS NOT NULL`,
+      [...parcelas.map(p => p.id), pessoaTipo, pessoaId]
+    );
+    const parcelaPorId = new Map(parcelas.map(p => [p.id, p]));
+    selecionadas = pps.map(pp => parcelaPorId.get(pp.parcela_id)).filter(Boolean);
+    valorPago = pps.reduce((soma, pp) => soma + Number(pp.valor || 0), 0);
+    datas = pps.map(pp => pp.repasse_em).filter(Boolean).sort();
+  }
   if (!selecionadas.length) return null;
 
   const tabela = pessoaTipo === 'juridica' ? 'pessoas_juridicas' : 'pessoas_fisicas';
   const campoNome = pessoaTipo === 'juridica' ? 'razao_social' : 'nome';
   const [pessoas] = await pool.execute(`SELECT ${campoNome} AS nome FROM ${tabela} WHERE id = ? LIMIT 1`, [pessoaId]);
   if (!pessoas.length) return null;
-  const valorPago = selecionadas.reduce((soma, p) => soma + Number(tipoRecibo === 'cliente' ? p.valor_liquido : p.parceria_valor || 0), 0);
-  const datas = selecionadas.map(p => tipoRecibo === 'cliente' ? p.repasse_cliente_em : p.repasse_parceiro_em).filter(Boolean).sort();
   const proc = await blocoProcessoECliente(acordo.processo_id);
   const esc = await blocoEscritorio(usuario);
   const blocoPagamento = {
@@ -699,7 +728,7 @@ async function resolverAcordo(acordoId, usuario, opcoes = {}) {
     valor_honorario: moedaBR(selecionadas.reduce((soma, p) => soma + Number(p.honor_valor || 0), 0)),
     valor_honorario_extenso: valorPorExtenso(selecionadas.reduce((soma, p) => soma + Number(p.honor_valor || 0), 0)),
     valor_liquido: moedaBR(selecionadas.reduce((soma, p) => soma + Number(p.valor_liquido || 0), 0)),
-    valor_parceria: moedaBR(selecionadas.reduce((soma, p) => soma + Number(p.parceria_valor || 0), 0)),
+    valor_parceria: moedaBR(tipoRecibo === 'parceiro' ? valorPago : 0),
     data_pagamento: dataBR(datas[datas.length - 1]),
     numero_parcela: selecionadas.map(p => p.numero).join(', '),
     total_parcelas: String(parcelas.length),

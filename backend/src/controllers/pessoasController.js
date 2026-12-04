@@ -789,7 +789,7 @@ async function excluirFisica(req, res) {
       // esta checagem, excluir a pessoa deixava órfão neles (auditoria 02/09, item 8).
       pool.execute('SELECT COUNT(*) AS total FROM pericia WHERE perito_tipo = ? AND perito_id = ?',                 ['fisica', id]),
       pool.execute('SELECT COUNT(*) AS total FROM pericia_local_reu WHERE tipo_pessoa = ? AND pessoa_id = ?',       ['fisica', id]),
-      pool.execute('SELECT COUNT(*) AS total FROM acordo_parcela WHERE parceria_pessoa_tipo = ? AND parceria_pessoa_id = ?', ['fisica', id]),
+      pool.execute('SELECT COUNT(*) AS total FROM acordo_parcela_parceria WHERE pessoa_tipo = ? AND pessoa_id = ?', ['fisica', id]),
       // Pendência de documentos (tipo_pessoa/pessoa_id polimórfico, SEM chave estrangeira):
       // sem esta checagem, apagar o cliente deixaria a cobrança sem cadastro correspondente.
       pool.execute('SELECT COUNT(*) AS total FROM pendencia_documento WHERE tipo_pessoa = ? AND pessoa_id = ?',     ['fisica', id]),
@@ -805,7 +805,7 @@ async function excluirFisica(req, res) {
     // CÓPIA da pessoa no momento em que é lançada, então pode divergir da parcela se a
     // pessoa da parcela mudou depois (auditoria 24/09, item 2).
     const [[multaParceria], [multaRepasse]] = await Promise.all([
-      pool.execute('SELECT COUNT(*) AS total FROM acordo_parcela_multa WHERE parceria_pessoa_tipo = ? AND parceria_pessoa_id = ?', ['fisica', id]),
+      pool.execute('SELECT COUNT(*) AS total FROM acordo_parcela_multa_parceria WHERE pessoa_tipo = ? AND pessoa_id = ?', ['fisica', id]),
       pool.execute('SELECT COUNT(*) AS total FROM acordo_parcela_multa WHERE repasse_cliente_tipo = ? AND repasse_cliente_pessoa_id = ?', ['fisica', id]),
     ]);
 
@@ -869,7 +869,7 @@ async function excluirJuridica(req, res) {
       // (auditoria 02/09, item 8) — aqui do lado jurídico (empresa perito/local/parceira).
       pool.execute('SELECT COUNT(*) AS total FROM pericia WHERE perito_tipo = ? AND perito_id = ?',                 ['juridica', id]),
       pool.execute('SELECT COUNT(*) AS total FROM pericia_local_reu WHERE tipo_pessoa = ? AND pessoa_id = ?',       ['juridica', id]),
-      pool.execute('SELECT COUNT(*) AS total FROM acordo_parcela WHERE parceria_pessoa_tipo = ? AND parceria_pessoa_id = ?', ['juridica', id]),
+      pool.execute('SELECT COUNT(*) AS total FROM acordo_parcela_parceria WHERE pessoa_tipo = ? AND pessoa_id = ?', ['juridica', id]),
       // Pendência de documentos (polimórfica, sem chave estrangeira) — mesma lógica da física.
       pool.execute('SELECT COUNT(*) AS total FROM pendencia_documento WHERE tipo_pessoa = ? AND pessoa_id = ?',     ['juridica', id]),
       // Beneficiário do acordo/alvará e destino do repasse por parcela — mesma lógica da física
@@ -882,7 +882,7 @@ async function excluirJuridica(req, res) {
     // SEM chave estrangeira que gravam uma CÓPIA da pessoa ao lançar a multa, podendo
     // divergir da parcela (auditoria 24/09, item 2).
     const [[multaParceria], [multaRepasse]] = await Promise.all([
-      pool.execute('SELECT COUNT(*) AS total FROM acordo_parcela_multa WHERE parceria_pessoa_tipo = ? AND parceria_pessoa_id = ?', ['juridica', id]),
+      pool.execute('SELECT COUNT(*) AS total FROM acordo_parcela_multa_parceria WHERE pessoa_tipo = ? AND pessoa_id = ?', ['juridica', id]),
       pool.execute('SELECT COUNT(*) AS total FROM acordo_parcela_multa WHERE repasse_cliente_tipo = ? AND repasse_cliente_pessoa_id = ?', ['juridica', id]),
     ]);
 
@@ -928,8 +928,8 @@ async function excluirJuridica(req, res) {
 // Vínculos de uma empresa (conferidos na estrutura do banco — mover TODOS p/ não deixar órfão):
 //   - Por (tipo_pessoa='juridica', pessoa_id): tbltituloprocautor, tbltituloprocreu,
 //     historico_atendimento, log_comunicacoes, processo_perito.
-//   - Por coluna própria (tipo+id): pericia (perito_tipo/perito_id), acordo_parcela
-//     (parceria_pessoa_tipo/parceria_pessoa_id).
+//   - Por coluna própria (tipo+id): pericia (perito_tipo/perito_id), acordo_parcela_parceria
+//     e acordo_parcela_multa_parceria (pessoa_tipo/pessoa_id — pode haver mais de um parceiro).
 //   - Beneficiário do repasse (tipo+id): acordo (beneficiario_cliente_tipo/id), acordo_parcela
 //     (repasse_cliente_tipo/pessoa_id).
 //   - "Filhos" do cadastro (por pessoa_id): telefones_pj, emails_pj.
@@ -980,9 +980,9 @@ async function unificarJuridicas(req, res) {
   try {
     const [[acordoBenef], [parcelaParceria], [parcelaRepasse], [multaParceria], [multaRepasse]] = await Promise.all([
       pool.execute(`SELECT COUNT(*) AS total FROM acordo WHERE beneficiario_cliente_tipo = 'juridica' AND beneficiario_cliente_id IN (${dupPh})`, duplicados),
-      pool.execute(`SELECT COUNT(*) AS total FROM acordo_parcela WHERE parceria_pessoa_tipo = 'juridica' AND parceria_pessoa_id IN (${dupPh})`, duplicados),
+      pool.execute(`SELECT COUNT(*) AS total FROM acordo_parcela_parceria WHERE pessoa_tipo = 'juridica' AND pessoa_id IN (${dupPh})`, duplicados),
       pool.execute(`SELECT COUNT(*) AS total FROM acordo_parcela WHERE repasse_cliente_tipo = 'juridica' AND repasse_cliente_pessoa_id IN (${dupPh})`, duplicados),
-      pool.execute(`SELECT COUNT(*) AS total FROM acordo_parcela_multa WHERE parceria_pessoa_tipo = 'juridica' AND parceria_pessoa_id IN (${dupPh})`, duplicados),
+      pool.execute(`SELECT COUNT(*) AS total FROM acordo_parcela_multa_parceria WHERE pessoa_tipo = 'juridica' AND pessoa_id IN (${dupPh})`, duplicados),
       pool.execute(`SELECT COUNT(*) AS total FROM acordo_parcela_multa WHERE repasse_cliente_tipo = 'juridica' AND repasse_cliente_pessoa_id IN (${dupPh})`, duplicados),
     ]);
     const totalFinanceiro = acordoBenef[0].total + parcelaParceria[0].total + parcelaRepasse[0].total
@@ -1106,8 +1106,8 @@ async function unificarJuridicas(req, res) {
 // Vínculos da pessoa física (conferidos no banco — mover todos p/ NÃO deixar órfão):
 //   - Por (tipo_pessoa='fisica', pessoa_id): tbltituloprocautor, tbltituloprocreu,
 //     historico_atendimento, log_comunicacoes, processo_perito.
-//   - Por coluna própria (tipo+id): pericia (perito_tipo/perito_id), acordo_parcela
-//     (parceria_pessoa_tipo/parceria_pessoa_id).
+//   - Por coluna própria (tipo+id): pericia (perito_tipo/perito_id), acordo_parcela_parceria
+//     e acordo_parcela_multa_parceria (pessoa_tipo/pessoa_id — pode haver mais de um parceiro).
 //   - Beneficiário do repasse (tipo+id): acordo (beneficiario_cliente_tipo/id), acordo_parcela
 //     (repasse_cliente_tipo/pessoa_id).
 //   - FK diretas (por pessoa_id): audiencia_testemunhas, telefones_pf, emails_pf.
@@ -1201,9 +1201,9 @@ async function unificarFisicas(req, res) {
   try {
     const [[acordoBenef], [parcelaParceria], [parcelaRepasse], [multaParceria], [multaRepasse]] = await Promise.all([
       pool.execute(`SELECT COUNT(*) AS total FROM acordo WHERE beneficiario_cliente_tipo = 'fisica' AND beneficiario_cliente_id IN (${dupPh})`, duplicados),
-      pool.execute(`SELECT COUNT(*) AS total FROM acordo_parcela WHERE parceria_pessoa_tipo = 'fisica' AND parceria_pessoa_id IN (${dupPh})`, duplicados),
+      pool.execute(`SELECT COUNT(*) AS total FROM acordo_parcela_parceria WHERE pessoa_tipo = 'fisica' AND pessoa_id IN (${dupPh})`, duplicados),
       pool.execute(`SELECT COUNT(*) AS total FROM acordo_parcela WHERE repasse_cliente_tipo = 'fisica' AND repasse_cliente_pessoa_id IN (${dupPh})`, duplicados),
-      pool.execute(`SELECT COUNT(*) AS total FROM acordo_parcela_multa WHERE parceria_pessoa_tipo = 'fisica' AND parceria_pessoa_id IN (${dupPh})`, duplicados),
+      pool.execute(`SELECT COUNT(*) AS total FROM acordo_parcela_multa_parceria WHERE pessoa_tipo = 'fisica' AND pessoa_id IN (${dupPh})`, duplicados),
       pool.execute(`SELECT COUNT(*) AS total FROM acordo_parcela_multa WHERE repasse_cliente_tipo = 'fisica' AND repasse_cliente_pessoa_id IN (${dupPh})`, duplicados),
     ]);
     const totalFinanceiro = acordoBenef[0].total + parcelaParceria[0].total + parcelaRepasse[0].total
