@@ -1303,6 +1303,7 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
           {acordo.numero_acordo != null && ` - ${tipoLabel} ${acordo.numero_acordo}`}
         </span>
         {acordo.descricao && <span style={{ color: '#6b7280', fontSize: '13px' }}>· {acordo.descricao}</span>}
+        {acordo.reus_nomes && <span style={{ color: '#6b7280', fontSize: '13px' }}>· Com: {acordo.reus_nomes}</span>}
         {acordo.conta_financeira_nome && (
           <span style={{ color: '#6b7280', fontSize: '13px' }}>
             · Conta: {acordo.conta_financeira_instituicao ? `${acordo.conta_financeira_instituicao} — ${acordo.conta_financeira_nome}` : acordo.conta_financeira_nome}
@@ -2141,6 +2142,8 @@ export function ModalAcordo({ processoId, acordoId, tipo, onFechar, descricaoIni
   const [contasBeneficiario, setContasBeneficiario] = useState([]);
   const [contaBeneficiarioId, setContaBeneficiarioId] = useState('');
   const [modalNovaContaBeneficiario, setModalNovaContaBeneficiario] = useState(false);
+  // Réus marcados neste acordo (só informativo; só aparece a lista quando o processo tem mais de um réu).
+  const [reusSelecionados, setReusSelecionados] = useState(() => new Set());
   // Conta do ESCRITÓRIO onde o réu deve pagar/depositar (informativo; pré-preenche o recebimento de cada parcela).
   const [contasEscritorioAcordo, setContasEscritorioAcordo] = useState([]);
   const [contaFinanceiraId, setContaFinanceiraId] = useState('');
@@ -2202,6 +2205,7 @@ export function ModalAcordo({ processoId, acordoId, tipo, onFechar, descricaoIni
         setBeneficiarioId(data.dados.beneficiario_cliente_id || '');
         setContaBeneficiarioId(data.dados.beneficiario_cliente_conta_id || '');
         setContaFinanceiraId(data.dados.conta_financeira_id || '');
+        setReusSelecionados(new Set((data.dados.reus || []).map(r => `${r.tipo_pessoa}:${r.pessoa_id}`)));
         setCab({
           descricao: data.dados.descricao || '', valor_total: numeroParaMascaraMoeda(data.dados.valor_total),
           qtd_parcelas: soNumeroParcelas(data.dados.qtd_parcelas), data_primeira: String(data.dados.data_primeira).slice(0, 10),
@@ -2220,6 +2224,10 @@ export function ModalAcordo({ processoId, acordoId, tipo, onFechar, descricaoIni
   }, [acordoId]);
 
   function setC(k, v) { setCab(c => ({ ...c, [k]: v })); }
+  const reusDoProcesso = beneficiarios.filter(b => b.reu);
+  function alternarReu(chave) {
+    setReusSelecionados(s => { const novo = new Set(s); novo.has(chave) ? novo.delete(chave) : novo.add(chave); return novo; });
+  }
 
   function gerar() {
     if (parseMoeda(cab.valor_total) <= 0) return toast.error('Informe o valor total');
@@ -2360,6 +2368,7 @@ export function ModalAcordo({ processoId, acordoId, tipo, onFechar, descricaoIni
       beneficiario_cliente_conta_id: avulso ? null : (contaBeneficiarioId || null),
       conta_financeira_id: contaFinanceiraId || null,
       intervalo_tipo: cab.intervalo_tipo, intervalo_dia_semana: cab.intervalo_tipo === 'semanal' ? cab.intervalo_dia_semana : null,
+      reus: [...reusSelecionados].map(chave => { const [tipo, id] = chave.split(':'); return { tipo, pessoa_id: Number(id) }; }),
     };
     try {
       if (acordoId) await financeiroAPI.atualizarAcordo(acordoId, payload);
@@ -2442,6 +2451,23 @@ export function ModalAcordo({ processoId, acordoId, tipo, onFechar, descricaoIni
             </select>
             <small style={{ color: '#5b6472', fontSize: 12 }}>Em qual conta do escritório o réu deve pagar/depositar. Só avisa; pré-preenche (mas não trava) a conta ao lançar o recebimento de cada parcela.</small>
           </div>
+          {reusDoProcesso.length > 1 && (
+            <div className="form-group">
+              <label className="form-label">Réus deste {tipoLabel.toLowerCase()} (opcional)</label>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                {reusDoProcesso.map(r => {
+                  const chave = `${r.tipo}:${r.id}`;
+                  return (
+                    <label key={chave} style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                      <input type="checkbox" checked={reusSelecionados.has(chave)} onChange={() => alternarReu(chave)} />
+                      {r.nome}
+                    </label>
+                  );
+                })}
+              </div>
+              <small style={{ color: '#5b6472', fontSize: 12 }}>Processo com mais de um réu: marque quem está neste {tipoLabel.toLowerCase()} (só informativo — não marcar nenhum vale pra todos).</small>
+            </div>
+          )}
           {!avulso && <div className="grid-2" style={{ gap: '12px' }}>
             <div className="form-group"><label className="form-label">Beneficiário padrão das parcelas</label>
               <select aria-label="Beneficiário padrão das parcelas" className="form-control" value={beneficiarioId ? `${beneficiarioTipo}:${beneficiarioId}` : ''}

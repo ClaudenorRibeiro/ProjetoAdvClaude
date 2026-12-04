@@ -99,6 +99,24 @@ CREATE TABLE `acordo` (
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --
+-- Table structure for table `acordo_reu`
+--
+
+DROP TABLE IF EXISTS `acordo_reu`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `acordo_reu` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `acordo_id` int NOT NULL,
+  `tipo_pessoa` varchar(10) NOT NULL COMMENT 'fisica | juridica',
+  `pessoa_id` int NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uq_acordo_reu` (`acordo_id`,`tipo_pessoa`,`pessoa_id`),
+  CONSTRAINT `fk_acordo_reu_acordo` FOREIGN KEY (`acordo_id`) REFERENCES `acordo` (`id`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Quais réus do processo fazem parte de cada acordo/alvará/avulso (so informativo; so aparece na tela quando o processo tem mais de um réu).';
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
 -- Table structure for table `acordo_parcela`
 --
 

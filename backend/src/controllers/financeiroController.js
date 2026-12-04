@@ -294,7 +294,7 @@ async function listarBeneficiariosProcesso(req, res) {
       porPessoa.set(chave, atual);
     }
     const lista = [...porPessoa.values()]
-      .map(({ tipo, id, nome, lados }) => ({ tipo, id, nome, cliente: polo ? lados.has(polo) : null }))
+      .map(({ tipo, id, nome, lados }) => ({ tipo, id, nome, cliente: polo ? lados.has(polo) : null, reu: lados.has('reu') }))
       .sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt-BR'));
     return sucesso(res, lista);
   } catch (err) { return erroInterno(res, err); }
@@ -653,7 +653,13 @@ async function listarAcordos(req, res) {
               (SELECT COALESCE(SUM(ap.valor_bruto),0) FROM acordo_parcela ap WHERE ap.acordo_id = a.id AND ap.status = 'pago') AS total_recebido,
               -- Número na ordem de criação dentro do processo, POR TIPO (Acordo 1,2.. / Alvará 1,2..).
               -- Mesma numeração usada nas descrições da conta corrente.
-              (SELECT COUNT(*) FROM acordo a2 WHERE a2.processo_id = a.processo_id AND a2.tipo = a.tipo AND a2.id <= a.id) AS numero_acordo
+              (SELECT COUNT(*) FROM acordo a2 WHERE a2.processo_id = a.processo_id AND a2.tipo = a.tipo AND a2.id <= a.id) AS numero_acordo,
+              -- Réus marcados neste acordo (só informativo; vazio = não restringiu a ninguém em especial)
+              (SELECT GROUP_CONCAT(COALESCE(pf.nome, pj.razao_social) ORDER BY COALESCE(pf.nome, pj.razao_social) SEPARATOR ', ')
+                 FROM acordo_reu ar
+                 LEFT JOIN pessoas_fisicas pf ON ar.tipo_pessoa = 'fisica' AND pf.id = ar.pessoa_id
+                 LEFT JOIN pessoas_juridicas pj ON ar.tipo_pessoa = 'juridica' AND pj.id = ar.pessoa_id
+                WHERE ar.acordo_id = a.id) AS reus_nomes
        FROM acordo a
        LEFT JOIN conta_financeira cf ON cf.id = a.conta_financeira_id
        LEFT JOIN instituicao_financeira ifin ON ifin.id = cf.instituicao_financeira_id
@@ -685,6 +691,28 @@ function lerIntervaloAcordo(corpo) {
   const dia = parseInt(corpo.intervalo_dia_semana, 10);
   if (!DIAS_SEMANA_VALIDOS.includes(dia)) throw erroValidacaoFinanceiro('Escolha o dia da semana (segunda a sexta) para o intervalo semanal.');
   return { intervaloTipo, intervaloDiaSemana: dia };
+}
+// Lê e valida a lista de réus marcados pro acordo (opcional; informativo). Ignora repetidos.
+function lerReusAcordo(corpo) {
+  const lista = Array.isArray(corpo.reus) ? corpo.reus : [];
+  const vistos = new Set();
+  const validados = [];
+  for (const r of lista) {
+    const tipo = r && r.tipo;
+    const pessoaId = inteiroPositivo(r && r.pessoa_id);
+    if (!tiposPessoa.has(tipo) || !pessoaId) throw erroValidacaoFinanceiro('Réu do acordo inválido.');
+    const chave = `${tipo}:${pessoaId}`;
+    if (vistos.has(chave)) continue;
+    vistos.add(chave);
+    validados.push({ tipo, pessoaId });
+  }
+  return validados;
+}
+async function gravarReusAcordo(conn, acordoId, reus) {
+  await conn.execute('DELETE FROM acordo_reu WHERE acordo_id = ?', [acordoId]);
+  for (const r of reus) {
+    await conn.execute('INSERT INTO acordo_reu (acordo_id, tipo_pessoa, pessoa_id) VALUES (?, ?, ?)', [acordoId, r.tipo, r.pessoaId]);
+  }
 }
 const palavraDoTipo = (t) => (t === 'alvara' ? 'alvará' : t === 'avulso' ? 'recebimento avulso' : 'acordo');
 const rotuloDoTipo = (t) => (t === 'alvara' ? 'Alvará' : t === 'avulso' ? 'Avulso' : 'Acordo');
@@ -769,6 +797,7 @@ async function criarAcordo(req, res) {
     const destinoCliente = await resolverClientePadrao(conn, beneficiario_cliente_tipo, beneficiario_cliente_id, beneficiario_cliente_conta_id);
     const contaFinanceiraId = await resolverContaFinanceiraOpcional(conn, req.body.conta_financeira_id);
     const { intervaloTipo, intervaloDiaSemana } = lerIntervaloAcordo(req.body);
+    const reus = lerReusAcordo(req.body);
     const [a] = await conn.execute(
       `INSERT INTO acordo (processo_id, tipo, descricao, valor_total, qtd_parcelas, data_primeira, criado_por,
         beneficiario_cliente_tipo, beneficiario_cliente_id, beneficiario_cliente_conta_id, conta_financeira_id,
@@ -780,6 +809,7 @@ async function criarAcordo(req, res) {
        contaFinanceiraId, intervaloTipo, intervaloDiaSemana]
     );
     const acordoId = a.insertId;
+    await gravarReusAcordo(conn, acordoId, reus);
     await inserirParcelas(conn, acordoId, parcelas, req.usuario.id, valor_total, destinoCliente);
     await auditoria.registrar(req.usuario.id, 'acordo', 'criar', acordoId, null, null, conn);
     await conn.commit();
@@ -932,7 +962,14 @@ async function buscarAcordo(req, res) {
       const multaPorParcela = new Map(multas.map(m => [m.parcela_id, m]));
       for (const p of parcelas) p.multa = multaPorParcela.get(p.id) || null;
     }
-    return sucesso(res, { ...acordo[0], parcelas });
+    const [reus] = await pool.execute(
+      `SELECT ar.tipo_pessoa, ar.pessoa_id, COALESCE(pf.nome, pj.razao_social) AS nome
+         FROM acordo_reu ar
+         LEFT JOIN pessoas_fisicas pf ON ar.tipo_pessoa = 'fisica' AND pf.id = ar.pessoa_id
+         LEFT JOIN pessoas_juridicas pj ON ar.tipo_pessoa = 'juridica' AND pj.id = ar.pessoa_id
+        WHERE ar.acordo_id = ?`, [id]
+    );
+    return sucesso(res, { ...acordo[0], parcelas, reus });
   } catch (err) {
     return erroInterno(res, err);
   }
@@ -978,6 +1015,7 @@ async function atualizarAcordo(req, res) {
     const destinoCliente = await resolverClientePadrao(conn, beneficiario_cliente_tipo, beneficiario_cliente_id, beneficiario_cliente_conta_id);
     const contaFinanceiraId = await resolverContaFinanceiraOpcional(conn, req.body.conta_financeira_id);
     const { intervaloTipo, intervaloDiaSemana } = lerIntervaloAcordo(req.body);
+    const reus = lerReusAcordo(req.body);
 
     // Recalcula e valida TODAS as parcelas antes de gravar qualquer coisa — inclusive que a
     // soma dos valores brutos bate EXATAMENTE com o valor total informado para o acordo.
@@ -999,6 +1037,7 @@ async function atualizarAcordo(req, res) {
        destinoCliente ? destinoCliente.contaId : null, contaFinanceiraId,
        intervaloTipo, intervaloDiaSemana, req.usuario.id, id]
     );
+    await gravarReusAcordo(conn, id, reus);
 
     // Diff das parcelas — MANTÉM os IDs p/ preservar o histórico de cada parcela.
     // As recebidas ficam travadas na própria transação: não podem ser apagadas, alteradas
