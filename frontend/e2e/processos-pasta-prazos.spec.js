@@ -167,8 +167,8 @@ test('@critical Menu ⋮ do prazo conforme o estado: aberto, eu fazendo, outro f
   await esperar(dia(-2).split('-').reverse().join('/'), ['Fazer', 'Concluir', 'Cancelar', 'Editar', 'Excluir', 'Gerar documento'], ['Liberar']);
   await esperar(dia(7).split('-').reverse().join('/'), ['Liberar', 'Concluir', 'Cancelar', 'Editar', 'Excluir'], ['Fazer']);                 // eu faço
   await esperar(dia(8).split('-').reverse().join('/'), ['Liberar', 'Concluir', 'Cancelar', 'Editar', 'Excluir'], ['Fazer']);                 // outro faz, mas sou admin
-  await esperar(dia(3).split('-').reverse().join('/'), ['Gerar documento'], ['Fazer', 'Liberar', 'Concluir', 'Cancelar', 'Editar', 'Excluir']);  // concluído
-  await esperar(dia(4).split('-').reverse().join('/'), ['Gerar documento'], ['Fazer', 'Liberar', 'Concluir', 'Cancelar', 'Editar', 'Excluir']);  // cancelado
+  await esperar(dia(3).split('-').reverse().join('/'), [], ['Fazer', 'Liberar', 'Concluir', 'Cancelar', 'Editar', 'Excluir', 'Gerar documento']);  // concluído
+  await esperar(dia(4).split('-').reverse().join('/'), [], ['Fazer', 'Liberar', 'Concluir', 'Cancelar', 'Editar', 'Excluir', 'Gerar documento']);  // cancelado
   await menu(page, dia(-2).split('-').reverse().join('/'));
   await semViolacoes(page, 'menu ⋮ do prazo aberto');
 });

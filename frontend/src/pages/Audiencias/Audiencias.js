@@ -396,7 +396,7 @@ export default function Audiencias() {
                         }),
                         // Registrar o resultado/ata só após o horário, em status pendente e com a permissão de ATA.
                         { label: a.modalidade === 'sem_comparecimento' ? 'Concluir' : 'Registrar ata', icone: '📝', oculto: !((a.status === 'agendada' || a.status === 'adiada') && audienciaJaPassou(a.data, a.hora) && temPermissao('audiencias.ata', 'visualizar')), onClick: () => setModalAta(a) },
-                        { label: 'Gerar documento', icone: '📄', oculto: !temPermissao('documentos', 'cadastrar') || a.modalidade === 'sem_comparecimento' || ['remarcada', 'cancelada'].includes(a.status), gerarDoc: { ancoraTipo: 'audiencia', ancoraId: a.id } },
+                        { label: 'Gerar documento', icone: '📄', oculto: !temPermissao('documentos', 'cadastrar') || a.modalidade === 'sem_comparecimento' || ['remarcada', 'cancelada', 'realizada', 'acordo'].includes(a.status), gerarDoc: { ancoraTipo: 'audiencia', ancoraId: a.id } },
                         { label: 'Cancelar', icone: '✖', oculto: !((a.status === 'agendada' || a.status === 'adiada') && temPermissao('audiencias', 'alterar')), onClick: () => setModalCancelar(a) },
                         { label: 'Remarcar', icone: '🔁', oculto: !((a.status === 'agendada' || a.status === 'adiada') && temPermissao('audiencias', 'alterar')), onClick: () => setModalRemarcar(a) },
                         { label: 'Marcar impressa', icone: '🖨️', oculto: !(['realizada', 'adiada', 'acordo', 'cancelada'].includes(a.status) && !a.ata_impressa && temPermissao('audiencias.ata', 'visualizar')), onClick: () => marcarAtaImpressa(a.id) },

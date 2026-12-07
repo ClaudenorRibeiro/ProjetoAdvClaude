@@ -294,7 +294,7 @@ export default function Prazos() {
                           oculto: !(ativo && (!p.fazendo_por || euFazendo || (outroFazendo && ehAdmin))),
                           onClick: () => concluirPrazo(p.id) },
                         { label: 'Gerar documento', icone: '📄',
-                          oculto: !temPermissao('documentos','cadastrar'),
+                          oculto: !temPermissao('documentos','cadastrar') || !ativo,
                           gerarDoc: { ancoraTipo: 'prazo', ancoraId: p.id } },
                         { label: 'Cancelar', icone: '✖',
                           oculto: !ativo,

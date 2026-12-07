@@ -290,7 +290,7 @@ export default function Pericias() {
                               onMarcar: (slot) => marcarEtq(p.id, slot) }),
                             // Marcar realizada — só quando agendada
                             { label: 'Marcar realizada', icone: '✅', oculto: !agendada, onClick: () => pedirMarcarRealizada(p) },
-                            { label: 'Gerar documento', icone: '📄', oculto: !temPermissao('documentos','cadastrar'), gerarDoc: { ancoraTipo: 'pericia', ancoraId: p.id } },
+                            { label: 'Gerar documento', icone: '📄', oculto: !temPermissao('documentos','cadastrar') || !(agendada || aguardandoData), gerarDoc: { ancoraTipo: 'pericia', ancoraId: p.id } },
                             { label: aguardandoData ? 'Informar data' : 'Editar', icone: '✏️', oculto: !(agendada || aguardandoData), onClick: () => abrirEdicao(p, false) },
                             { label: 'Remarcar', icone: '🔁', oculto: !agendada, onClick: () => setRemarcando(p) },
                             { label: 'Marcar como remarcada', icone: '↪️', oculto: !agendada, onClick: () => setMarcandoRemarcada(p) },
