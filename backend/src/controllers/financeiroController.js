@@ -2529,6 +2529,11 @@ function montarFiltroConsulta(q, multa) {
 
   if (q.num_processo) { cond.push('p.numProc LIKE ?'); params.push(like(q.num_processo)); }
   if (q.pasta) { const n = parseInt(q.pasta, 10); if (!isNaN(n)) { cond.push('pa.numPasta = ?'); params.push(n); } }
+  // Nº da parcela dentro do acordo (1 = primeira/única). Na multa, o número é sempre o da PARCELA dona (pr.numero), nunca o da multa em si.
+  if (q.numero_parcela) {
+    const n = parseInt(q.numero_parcela, 10);
+    if (!isNaN(n) && n > 0) { cond.push(`${multa ? 'pr.numero' : 'ap.numero'} = ?`); params.push(n); }
+  }
   if (q.status && ['pendente', 'pago', 'cancelada'].includes(q.status)) { cond.push('ap.status = ?'); params.push(q.status); }
   // Origem: acordo, alvará ou recebimento avulso (as multas têm o próprio modo: origem=multa, ver `ehConsultaDeMulta`)
   if (TIPOS_ACORDO.includes(q.origem)) { cond.push('a.tipo = ?'); params.push(q.origem); }

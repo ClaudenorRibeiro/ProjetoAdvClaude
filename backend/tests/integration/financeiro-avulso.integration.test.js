@@ -208,6 +208,10 @@ test('consulta: filtro Origem separa acordo, alvará e avulso; os totais acompan
   assert.equal((await ids('inexistente')).length, 4);                   // origem fora da lista é ignorada
   assert.equal(av.parcelas.length + 2, 4);
   assert.ok(comum.body.ok && alv.body.ok);
+  // Nº da parcela: as 3 primeiras parcelas (acordo, alvará e a 1ª do avulso) têm numero=1; só a 2ª do avulso é numero=2
+  assert.equal((await ids()).filter(x => Number(x.numero) === 1).length, 3);
+  assert.equal((await consulta({ ...nossa, numero_parcela: '2' })).body.dados.total, 1);
+  assert.equal((await consulta({ ...nossa, numero_parcela: '3' })).body.dados.total, 0);
 });
 
 test('consulta: origem "multa" lista as MULTAS por atraso (mesmos filtros), com totais próprios e o Excel acompanha', async () => {
@@ -233,6 +237,9 @@ test('consulta: origem "multa" lista as MULTAS por atraso (mesmos filtros), com 
   assert.equal((await consulta({ ...nossa, valor_campo: 'bruto', valor_de: '100', valor_ate: '100' })).body.dados.total, 1);
   assert.equal((await consulta({ ...nossa, parceiro: 'Parceiro Adv' })).body.dados.total, 1);
   assert.equal((await consulta({ ...nossa, num_processo: '9999999' })).body.dados.total, 0);
+  // nº da parcela: na multa, vale o número da PARCELA dona (pr.numero), não um número próprio da multa
+  assert.equal((await consulta({ ...nossa, numero_parcela: '1' })).body.dados.total, 1);
+  assert.equal((await consulta({ ...nossa, numero_parcela: '2' })).body.dados.total, 0);
   // recebida muda o status na consulta
   assert.equal((await api().put(`/api/financeiro/parcela/${parcela}/multa/receber`).send({ recebido_em: '2032-04-11', recebimento_forma_id: F.formaAmbos, recebimento_conta_financeira_id: F.contaBanco })).status, 200);
   assert.equal((await consulta({ ...nossa, status: 'pago' })).body.dados.total, 1);

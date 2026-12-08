@@ -903,7 +903,7 @@ function ModalNovaContaBeneficiario({ tipo, pessoaId, nome, onFechar, onSalva })
 const CONSULTA_POR_PAGINA = 50;
 const FILTRO_CONSULTA_VAZIO = {
   venc_de: '', venc_ate: '', valor_campo: 'liquido', valor_de: '', valor_ate: '',
-  autor: '', reu: '', num_processo: '', pasta: '', parceiro: '', status: '', origem: '',
+  autor: '', reu: '', num_processo: '', pasta: '', parceiro: '', status: '', origem: '', numero_parcela: '',
 };
 
 function ConsultaFinanceiro() {
@@ -926,6 +926,7 @@ function ConsultaFinanceiro() {
     autor: f.autor || undefined, reu: f.reu || undefined,
     num_processo: f.num_processo || undefined, pasta: f.pasta || undefined,
     parceiro: f.parceiro || undefined, status: f.status || undefined, origem: f.origem || undefined,
+    numero_parcela: f.numero_parcela || undefined,
   }), []);
 
   const carregar = useCallback(() => {
@@ -1020,6 +1021,9 @@ function ConsultaFinanceiro() {
           <input aria-label="Nº do processo" className="form-control" value={filtros.num_processo} onChange={e => setF('num_processo', e.target.value)} placeholder="Parte do número" /></div>
         <div className="form-group"><label className="form-label">Pasta (número)</label>
           <input aria-label="Pasta (número)" className="form-control" value={filtros.pasta} onChange={e => setF('pasta', e.target.value)} placeholder="Ex.: 6" /></div>
+        <div className="form-group"><label className="form-label">Nº da parcela</label>
+          <input aria-label="Nº da parcela" type="number" min="1" step="1" className="form-control" value={filtros.numero_parcela}
+            onChange={e => setF('numero_parcela', e.target.value)} placeholder="Ex.: 1 (1ª ou única)" /></div>
       </div>
       <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
         <button className="btn btn-primary" onClick={pesquisar}>Pesquisar</button>
