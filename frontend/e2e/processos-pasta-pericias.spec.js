@@ -289,22 +289,26 @@ test('@critical Editar perícia: janela preenchida (carrega a perícia completa)
   await expect(h.getByRole('cell', { name: 'Local', exact: true })).toBeVisible();
 });
 
-test('@critical Marcar como realizada: pede confirmação, "Cancelar" não muda, confirmar muda e registra no histórico', async ({ page }) => {
+test('@critical Marcar como realizada: só aparece depois da data/hora agendada; pede confirmação, "Cancelar" não muda, confirmar muda e registra no histórico', async ({ page }) => {
+  // "Marcar realizada" só pode aparecer DEPOIS da data/hora agendada (não dá pra marcar como
+  // realizado um evento que ainda nem aconteceu) — por isso o fixture usa uma data já passada.
+  await noBanco("UPDATE pericia SET data = '2001-02-20', hora = '09:00' WHERE id = ?", [d.p1]);
+  const PASSADA = '20/02/2001 09:00';
   await loginPelaTela(page);
   await abrirAba(page, CNJ1);
-  await abrirMenuAcoes(page, linha(page, `${br(util(1))} 10:00`));
+  await abrirMenuAcoes(page, linha(page, PASSADA));
   await page.getByRole('button', { name: /Marcar realizada/ }).click();
   await expect(page.getByRole('heading', { name: 'Marcar como realizada' })).toBeVisible();
   await page.getByRole('button', { name: 'Cancelar' }).click();
   expect((await noBancoPer(d.p1))[0].status).toBe('agendada');
-  await abrirMenuAcoes(page, linha(page, `${br(util(1))} 10:00`));
+  await abrirMenuAcoes(page, linha(page, PASSADA));
   await page.getByRole('button', { name: /Marcar realizada/ }).click();
   await page.getByRole('button', { name: 'Marcar como realizada', exact: true }).last().click();
   await aviso(page, 'Perícia marcada como realizada');
-  await expect(linha(page, `${br(util(1))} 10:00`).locator('td').nth(5)).toHaveText('Realizada');
+  await expect(linha(page, PASSADA).locator('td').nth(5)).toHaveText('Realizada');
   expect((await noBanco("SELECT COUNT(*) AS n FROM auditoria_pericia WHERE pericia_id = ? AND valor_novo = 'realizada'", [d.p1]))[0].n).toBe(1);
   await esperarSemAviso(page);
-  await abrirMenuAcoes(page, linha(page, `${br(util(1))} 10:00`));
+  await abrirMenuAcoes(page, linha(page, PASSADA));
   for (const nome of [/Marcar realizada/, /Editar/, /Remarcar/, /Cancelar$/]) await expect(page.getByRole('button', { name: nome })).toHaveCount(0);
 });
 
@@ -490,11 +494,13 @@ test('@critical Permissões: só VISUALIZAR não recebe "+ Nova Perícia", Marca
 });
 
 test('@critical Permissões: com cadastrar, alterar e excluir aparecem todas as ações', async ({ page }) => {
+  // "Marcar realizada" só aparece depois da data/hora agendada — fixture com data já passada.
+  await noBanco("UPDATE pericia SET data = '2001-02-20', hora = '09:00' WHERE id = ?", [d.p1]);
   const tudo = await criarUsuarioComPermissoes('tudo_pericias', [['processos', null, 'visualizar'], ['pericias', null, 'visualizar'], ['pericias', null, 'cadastrar'], ['pericias', null, 'alterar'], ['pericias', null, 'excluir']]);
   await loginPelaTela(page, tudo);
   await abrirAba(page, CNJ1);
   await expect(page.getByRole('button', { name: '+ Nova Perícia' })).toBeVisible();
-  await abrirMenuAcoes(page, linha(page, `${br(util(1))} 10:00`));
+  await abrirMenuAcoes(page, linha(page, '20/02/2001 09:00'));
   for (const nome of [/Marcar realizada/, /Editar/, /Remarcar/, /Marcar como remarcada/, /Cancelar$/, /Comunicar cliente/, /Histórico/, /Excluir/]) await expect(page.getByRole('button', { name: nome })).toBeVisible();
 });
 

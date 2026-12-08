@@ -19,6 +19,19 @@ const { lerBuscaFrase, condBuscaFrase } = require('../utils/buscaFrase');
 const LIMITE_MOTIVO_PERICIA = 300;           // motivo de cancelar / remarcar (mesmo limite dos prazos e audiências)
 const LIMITE_OBS_AUDITORIA = 2000;           // texto da confirmação com senha (dia/horário incomum)
 const HORA_VALIDA = /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/;
+
+// Mesma lógica de audienciasController.js: a perícia só pode ser marcada como realizada
+// depois da data/hora agendada (evita marcar um evento que ainda nem aconteceu).
+function periciaJaPassou(data, hora) {
+  const dataPericia = String(data || '').slice(0, 10);
+  const horaPericia = String(hora || '').slice(0, 5);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dataPericia) || !/^\d{2}:\d{2}$/.test(horaPericia)) return false;
+
+  const agora = new Date();
+  const dataAgora = agora.toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
+  const horaAgora = agora.toLocaleTimeString('en-GB', { timeZone: 'America/Sao_Paulo', hour12: false }).slice(0, 5);
+  return `${dataPericia} ${horaPericia}` < `${dataAgora} ${horaAgora}`;
+}
 const FORMATO_RESPONSAVEL = /^(usuario|freela):\d+$/;
 // Tamanho real de cada coluna da tabela pericia (estrutura_banco.sql) — passou disso o banco dá erro.
 const TEXTOS_PERICIA = {
@@ -1110,10 +1123,17 @@ async function marcarRealizada(req, res) {
   try {
     const id = lerIdPericia(req.params.id);
     if (!id) return naoEncontrado(res, 'Perícia não encontrada');
-    const [antes] = await pool.execute('SELECT status FROM pericia WHERE id = ?', [id]);
+    const [antes] = await pool.execute(
+      `SELECT status, DATE_FORMAT(data, '%Y-%m-%d') AS data, TIME_FORMAT(hora, '%H:%i') AS hora FROM pericia WHERE id = ?`, [id]
+    );
     if (!antes.length) return naoEncontrado(res, 'Perícia não encontrada');
     if (antes[0].status !== 'agendada') {
       return erro(res, `Perícia com status "${antes[0].status}" não pode ser marcada como realizada`);
+    }
+    // Checagem no servidor: impede marcar como realizada antes da data/hora agendada,
+    // mesmo por uma chamada direta à API (a tela já esconde o botão antes disso).
+    if (!periciaJaPassou(antes[0].data, antes[0].hora)) {
+      return erro(res, 'A perícia só pode ser marcada como realizada após a data e o horário agendados.');
     }
 
     // Transação: status + auditoria juntos (sem isso, falha no INSERT deixava a

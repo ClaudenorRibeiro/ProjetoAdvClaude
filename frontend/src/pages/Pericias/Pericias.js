@@ -8,7 +8,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { periciasAPI, processosAPI, pessoasAPI, audienciasAPI, authAPI, calendarioAPI } from '../../services/api';
-import { formatarData, formatarDataHora, hojeLocal, toTitleCase, mascaraCNJ, mascaraTelefone, truncarTituloProcesso } from '../../utils/formatters';
+import { formatarData, formatarDataHora, hojeLocal, toTitleCase, mascaraCNJ, mascaraTelefone, truncarTituloProcesso, audienciaJaPassou } from '../../utils/formatters';
 import { toast } from 'react-toastify';
 import ModalConfirmar from '../../components/ui/ModalConfirmar';
 import ModalGerarLote from '../../components/GerarLote';
@@ -288,8 +288,8 @@ export default function Pericias() {
                           <MenuAcoes itens={[
                             itemEtiquetasSubmenu({ definicoes: etqDefs, slotAtual: p.etiqueta_pessoal,
                               onMarcar: (slot) => marcarEtq(p.id, slot) }),
-                            // Marcar realizada — só quando agendada
-                            { label: 'Marcar realizada', icone: '✅', oculto: !agendada, onClick: () => pedirMarcarRealizada(p) },
+                            // Marcar realizada — só quando agendada E a data/hora já chegou
+                            { label: 'Marcar realizada', icone: '✅', oculto: !(agendada && audienciaJaPassou(p.data, p.hora)), onClick: () => pedirMarcarRealizada(p) },
                             { label: 'Gerar documento', icone: '📄', oculto: !temPermissao('documentos','cadastrar') || !(agendada || aguardandoData), gerarDoc: { ancoraTipo: 'pericia', ancoraId: p.id } },
                             { label: aguardandoData ? 'Informar data' : 'Editar', icone: '✏️', oculto: !(agendada || aguardandoData), onClick: () => abrirEdicao(p, false) },
                             { label: 'Remarcar', icone: '🔁', oculto: !agendada, onClick: () => setRemarcando(p) },

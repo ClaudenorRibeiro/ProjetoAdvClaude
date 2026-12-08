@@ -177,9 +177,11 @@ test('editar: perícia cancelada, remarcada ou realizada não pode ser editada (
   t.fim();
 });
 
-test('marcar realizada: só agendada; histórico; inexistente/id texto = 404', async () => {
+test('marcar realizada: só agendada e com a data/hora já passada; histórico; inexistente/id texto = 404', async () => {
   const t = juntar();
-  const id = await nova({ data: util(11) });
+  const futura = await nova({ data: util(11) });
+  t.checar((await api().put(`/api/pericias/${futura}/realizada`).send()).status === 400, 'não pode marcar realizada antes da data/hora agendada');
+  const id = await nova({ data: '2001-01-05', hora: '09:00' });
   t.checar((await api().put(`/api/pericias/${id}/realizada`).send()).status === 200, 'realizar');
   t.checar((await per(id)).status === 'realizada' && (await hist(id)).some(x => x.valor_novo === 'realizada'), 'estado/histórico');
   t.checar((await api().put(`/api/pericias/${id}/realizada`).send()).status === 400, 'realizar duas vezes');

@@ -1730,7 +1730,7 @@ export default function PastaDetalhe() {
                         <td style={{ whiteSpace: 'nowrap' }} onClick={e => e.stopPropagation()}>
                             {/* Realizada / Editar / Remarcar / Cancelar / Comunicar — só quando agendada */}
                             <MenuAcoes itens={[
-                              { label: 'Marcar realizada', icone: '✅', oculto: !(agendada && temPermissao('pericias','alterar')), onClick: () => marcarPericiaRealizada(p) },
+                              { label: 'Marcar realizada', icone: '✅', oculto: !(agendada && audienciaJaPassou(p.data, p.hora) && temPermissao('pericias','alterar')), onClick: () => marcarPericiaRealizada(p) },
                               { label: 'Gerar documento', icone: '📄', oculto: !temPermissao('documentos','cadastrar'), gerarDoc: { ancoraTipo: 'pericia', ancoraId: p.id } },
                               { label: aguardandoData ? 'Informar data' : 'Editar', icone: '✏️', oculto: !((agendada || aguardandoData) && temPermissao('pericias','alterar')), onClick: () => editarPericia(p) },
                               { label: 'Remarcar', icone: '🔁', oculto: !(agendada && temPermissao('pericias','alterar')), onClick: () => setPericiaRemarcando(p) },
