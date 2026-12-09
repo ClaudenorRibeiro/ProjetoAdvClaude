@@ -139,6 +139,8 @@ test('busca: número da pasta, título, número do processo e protocolo', async 
   assert.deepEqual(await buscar('alfa causa'), [10]);                      // sem diferenciar maiúscula
   assert.deepEqual(await buscar('BETA'), [20]);
   assert.deepEqual(await buscar('2222223-22'), [20]);                      // número do processo (parte)
+  assert.deepEqual(await buscar('22222232220265150023'), [20]);            // mesmo número, sem pontuação nenhuma
+  assert.deepEqual(await buscar('2222223222026515'), [20]);                // parte do número, sem pontuação
   assert.deepEqual(await buscar('PROT-ALFA'), [10]);
   assert.deepEqual(await buscar('PROT-BETA'), [20]);
   assert.deepEqual(await buscar('texto que não existe em lugar nenhum'), []);

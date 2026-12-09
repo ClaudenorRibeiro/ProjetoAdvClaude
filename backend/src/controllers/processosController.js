@@ -144,7 +144,7 @@ async function listarPastas(req, res) {
         OR EXISTS (
           SELECT 1 FROM tblproc p WHERE p.pasta_id = pa.id AND p.ativo = 1
           AND (
-            p.NomeTituloProc LIKE ? OR p.numProc LIKE ? OR p.protocolo LIKE ?
+            p.NomeTituloProc LIKE ? OR p.numProc LIKE ? OR REPLACE(REPLACE(p.numProc, '-', ''), '.', '') LIKE ? OR p.protocolo LIKE ?
             -- Autores físicos: nome, CPF, telefone
             OR EXISTS (
               SELECT 1 FROM tbltituloprocautor ta
@@ -193,7 +193,7 @@ async function listarPastas(req, res) {
       )`;
       params.push(
         bL,              // nº pasta
-        bL, bL, bL,      // NomeTituloProc, numProc, protocolo
+        bL, bL, bD, bL,  // NomeTituloProc, numProc (com pontuação), numProc (só dígitos), protocolo
         bL, bD, bD,      // autor físico:   nome, cpf, telefone
         bL, bL, bD, bD,  // autor jurídico: razao_social, nome_fantasia, cnpj, telefone
         bL, bD, bD,      // réu físico:     nome, cpf, telefone
