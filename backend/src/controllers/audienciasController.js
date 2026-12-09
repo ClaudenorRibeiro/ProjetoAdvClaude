@@ -317,7 +317,7 @@ async function listar(req, res) {
               -- Responsável: usuário do sistema ou advogado freelancer
               COALESCE(ur.nome, CONCAT(rf.nome, ' (freelancer)')) AS responsavel_nome,
               -- Vara e fórum do local da audiência
-              vr.nome AS vara_nome, vr.abrev_nome AS vara_abrev_nome,
+              a.vara_id, vr.nome AS vara_nome, vr.abrev_nome AS vara_abrev_nome,
               fr.nome AS vara_forum_nome,
               (SELECT pe.slot FROM audiencias_etiquetas pe
                 WHERE pe.audiencia_id = a.id AND pe.usuario_id = ?) AS etiqueta_pessoal

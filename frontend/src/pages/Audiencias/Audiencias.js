@@ -13,6 +13,7 @@ import { toast } from 'react-toastify';
 import ModalConfirmar from '../../components/ui/ModalConfirmar';
 import ModalGerarLote from '../../components/GerarLote';
 import MenuAcoes from '../../components/MenuAcoes';
+import VaraInfo from '../../components/VaraInfo';
 import NumeroProcessoCopiavel from '../../components/NumeroProcessoCopiavel';
 import SeletorData from '../../components/ui/SeletorData';
 import CampoPesquisa from '../../components/ui/CampoPesquisa';
@@ -367,7 +368,9 @@ export default function Audiencias() {
                       <div style={{ fontSize: '17px', color: '#333', fontWeight: 700 }}>{a.hora?.slice(0, 5)}</div>
                     </td>
                     <td style={{ fontSize: '14px' }}>
-                      {(a.vara_abrev_nome || a.vara_nome) || '—'}
+                      {(a.vara_abrev_nome || a.vara_nome)
+                        ? <VaraInfo varaId={a.vara_id}>{a.vara_abrev_nome || a.vara_nome}</VaraInfo>
+                        : '—'}
                     </td>
                     <td>
                       <span className={`badge ${a.modalidade === 'virtual' ? 'badge-azul' : 'badge-cinza'}`}>

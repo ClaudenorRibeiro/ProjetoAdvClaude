@@ -1510,6 +1510,27 @@ async function excluirVara(req, res) {
   } catch (err) { return erroInterno(res, err); }
 }
 
+// GET /api/processos/auxiliares/varas/:id/detalhes — telefone, e-mail e endereço completo
+// (vara + fórum), para o "ℹ️" que aparece em qualquer tela que mostre a vara, sem precisar
+// abrir Controle > Varas. Só leitura; qualquer usuário autenticado pode ver (igual aos
+// demais auxiliares desta rota).
+async function detalheVara(req, res) {
+  try {
+    const { id } = req.params;
+    const [rows] = await pool.execute(
+      `SELECT v.nome, v.abrev_nome, v.compl_end, v.tel, v.email,
+              f.nome AS forum_nome, f.abrev_nome AS forum_abrev_nome,
+              f.logradouro AS forum_logradouro, f.num_end AS forum_num_end,
+              f.compl_end AS forum_compl_end, f.bairro AS forum_bairro,
+              f.cidade AS forum_cidade, f.uf AS forum_uf, f.cep AS forum_cep
+         FROM tblvara v JOIN tblforum f ON v.forum_id = f.id
+        WHERE v.id = ?`, [id]
+    );
+    if (!rows.length) return naoEncontrado(res, 'Vara não encontrada');
+    return sucesso(res, rows[0]);
+  } catch (err) { return erroInterno(res, err); }
+}
+
 // PUT/DELETE auxiliares — Tipo, Status, Instância (só nome)
 async function atualizarTipo(req, res)       { return _atualizarAuxSimples(req, res, 'tbltipoproc', 100); }
 async function excluirTipo(req, res)         { return _excluirAuxSimples(req, res, 'tbltipoproc', 'tipo_id'); }
@@ -1821,6 +1842,7 @@ module.exports = {
   criarVara,
   atualizarVara: comIdNumerico(atualizarVara, 'Vara não encontrada'),
   excluirVara: comIdNumerico(excluirVara, 'Vara não encontrada'),
+  detalheVara: comIdNumerico(detalheVara, 'Vara não encontrada'),
   // Tipo
   criarTipo,
   atualizarTipo: comIdNumerico(atualizarTipo, 'Registro não encontrado'),

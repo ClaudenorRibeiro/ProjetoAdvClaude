@@ -203,6 +203,7 @@ export const processosAPI = {
   criarVara:         (dados) => api.post('/processos/auxiliares/varas', dados),
   atualizarVara:     (id, dados) => api.put(`/processos/auxiliares/varas/${id}`, dados),
   excluirVara:       (id) => api.delete(`/processos/auxiliares/varas/${id}`),
+  detalheVara:       (id) => api.get(`/processos/auxiliares/varas/${id}/detalhes`),
   criarTipo:         (dados) => api.post('/processos/auxiliares/tipos', dados),
   atualizarTipo:     (id, dados) => api.put(`/processos/auxiliares/tipos/${id}`, dados),
   excluirTipo:       (id) => api.delete(`/processos/auxiliares/tipos/${id}`),

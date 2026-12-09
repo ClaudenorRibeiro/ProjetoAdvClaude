@@ -27,6 +27,7 @@ import ModalConfirmar from '../../components/ui/ModalConfirmar';
 import TempoFazendo from '../../components/TempoFazendo';
 import NumeroProcessoCopiavel from '../../components/NumeroProcessoCopiavel';
 import MenuAcoes from '../../components/MenuAcoes';
+import VaraInfo from '../../components/VaraInfo';
 import CampoPesquisa from '../../components/ui/CampoPesquisa';
 import useComunicadoPericia from '../../components/ComunicadoPericia';
 
@@ -1020,7 +1021,9 @@ export default function PastaDetalhe() {
                       <td>{pr.status_nome ? <span className="badge badge-cinza">{pr.status_nome}</span> : '—'}</td>
                       <td>{pr.instancia_nome || '—'}</td>
                       <td>
-                        <div style={{ fontSize: '13px' }}>{pr.vara_abrev_nome || pr.vara_nome || '—'}</div>
+                        <VaraInfo varaId={pr.vara_id}>
+                          <div style={{ fontSize: '13px' }}>{pr.vara_abrev_nome || pr.vara_nome || '—'}</div>
+                        </VaraInfo>
                         {pr.forum_nome && <div style={{ fontSize: '11px', color: '#5b6472' }}>{pr.forum_abrev_nome || pr.forum_nome}</div>}
                       </td>
                       <td style={{ textAlign: 'center' }}>
@@ -1650,7 +1653,9 @@ export default function PastaDetalhe() {
                         <td>{formatarData(a.data)} {a.hora?.slice(0, 5)}</td>
                         <td>{a.modalidade === 'virtual' ? 'Virtual' : a.modalidade === 'sem_comparecimento' ? 'Sem comparecimento' : 'Presencial'}</td>
                         <td>
-                          {varaTexto || a.local || '—'}
+                          {varaTexto
+                            ? <VaraInfo varaId={a.vara_id}>{varaTexto}</VaraInfo>
+                            : (a.local || '—')}
                           {a.modalidade === 'virtual' && (a.plataforma_virtual || a.link_virtual) && (
                             <div style={{ fontSize: 13, color: '#5b6472', marginTop: 3 }}>
                               {a.plataforma_virtual && <span>{a.plataforma_virtual}</span>}

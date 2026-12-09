@@ -2087,6 +2087,7 @@ async function processosDaPessoa(req, res) {
          ${pastaFormatadaSql('pa')}               AS pasta_numero_fmt,
          sp.nome                                 AS status_nome,
          tp.nome                                 AS tipo_nome,
+         pr.vara_id                              AS vara_id,
          v.abrev_nome                            AS vara_abrev_nome,
          v.nome                                  AS vara_nome,
          f.abrev_nome                            AS forum_abrev_nome,

@@ -152,6 +152,28 @@ test('vara: criar e editar (limpa campos), fórum obrigatório e existente, muda
   assert.equal((await api().put(`${BASE}/varas/999999`, { nome: 'x', forum_id: f1 })).status, 404);
 });
 
+test('vara: "detalhes" traz telefone, e-mail e o endereço completo do fórum; 404 para inexistente/excluída/id texto', async () => {
+  const f = await api().post(`${BASE}/foruns`, { nome: 'Fórum Central', abrev_nome: 'FC', cep: '13010111',
+    logradouro: 'Rua das Flores', num_end: '100', compl_end: 'Sala 10', bairro: 'Centro', cidade: 'Campinas', uf: 'SP' });
+  const forumId = f.body.dados.id;
+  const v = await api().post(`${BASE}/varas`, { nome: '1ª Vara do Trabalho', abrev_nome: '1ªVT', forum_id: forumId,
+    compl_end: '2º andar', tel: '(19) 3333-4444', email: 'vara@example.invalid' });
+  const varaId = v.body.dados.id;
+
+  const r = await api().get(`${BASE}/varas/${varaId}/detalhes`);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(r.body.dados, {
+    nome: '1ª Vara do Trabalho', abrev_nome: '1ªVT', compl_end: '2º andar', tel: '(19) 3333-4444', email: 'vara@example.invalid',
+    forum_nome: 'Fórum Central', forum_abrev_nome: 'FC', forum_logradouro: 'Rua das Flores', forum_num_end: '100',
+    forum_compl_end: 'Sala 10', forum_bairro: 'Centro', forum_cidade: 'Campinas', forum_uf: 'SP', forum_cep: '13010111',
+  });
+
+  assert.equal((await api().get(`${BASE}/varas/999999/detalhes`)).status, 404);
+  assert.equal((await api().get(`${BASE}/varas/abc/detalhes`)).status, 404);
+  await api().delete(`${BASE}/varas/${varaId}`);
+  assert.equal((await api().get(`${BASE}/varas/${varaId}/detalhes`)).status, 200, 'exclusão é "suave" (ativo=0): os dados continuam acessíveis por id');
+});
+
 test('vara: não pode ser criada nem movida para um fórum já excluído', async () => {
   const morto = (await api().post(`${BASE}/foruns`, { nome: 'Fórum que será excluído' })).body.dados.id;
   const vivo = (await api().post(`${BASE}/foruns`, { nome: 'Fórum vivo' })).body.dados.id;

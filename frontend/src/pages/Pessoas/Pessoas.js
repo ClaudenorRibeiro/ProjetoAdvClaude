@@ -9,6 +9,7 @@ import { formatarCPF, formatarCNPJ, formatarTelefone, formatarData, formatarData
 import { toast } from 'react-toastify';
 import GerarDocumentoPartesBotao from '../../components/GerarDocumentoPartes';
 import MenuAcoes from '../../components/MenuAcoes';
+import VaraInfo from '../../components/VaraInfo';
 import { useAuth } from '../../context/AuthContext';
 import NumeroProcessoCopiavel from '../../components/NumeroProcessoCopiavel';
 import ModalConfirmar from '../../components/ui/ModalConfirmar';
@@ -565,7 +566,7 @@ function ModalProcessosDaPessoa({ pessoa, tipo, onFechar }) {
                         <td>{p.titulo || '—'}</td>
                         <td>{p.status_nome ? <span className="badge badge-cinza">{p.status_nome}</span> : '—'}</td>
                         <td>{p.tipo_nome ? <span className="badge badge-azul">{p.tipo_nome}</span> : '—'}</td>
-                        <td style={{fontSize:'12px'}}>{varaForum(p)}</td>
+                        <td style={{fontSize:'12px'}}><VaraInfo varaId={p.vara_id}>{varaForum(p)}</VaraInfo></td>
                       </tr>
                     ))}
                   </tbody>

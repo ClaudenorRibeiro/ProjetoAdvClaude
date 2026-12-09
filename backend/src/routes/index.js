@@ -177,6 +177,8 @@ router.delete('/processos/auxiliares/foruns/:id',    autenticar, verificarPermis
 router.post('/processos/auxiliares/varas',           autenticar, verificarPermissao('processos','cadastrar'), processosCtrl.criarVara);
 router.put('/processos/auxiliares/varas/:id',        autenticar, verificarPermissao('processos','alterar'),   processosCtrl.atualizarVara);
 router.delete('/processos/auxiliares/varas/:id',     autenticar, verificarPermissao('processos','excluir'),    processosCtrl.excluirVara);
+// Detalhe (telefone, e-mail, endereço) de UMA vara — qualquer usuário logado, igual aos demais auxiliares
+router.get('/processos/auxiliares/varas/:id/detalhes', autenticar, processosCtrl.detalheVara);
 router.post('/processos/auxiliares/tipos',           autenticar, verificarPermissao('processos','cadastrar'), processosCtrl.criarTipo);
 router.put('/processos/auxiliares/tipos/:id',        autenticar, verificarPermissao('processos','alterar'),   processosCtrl.atualizarTipo);
 router.delete('/processos/auxiliares/tipos/:id',     autenticar, verificarPermissao('processos','excluir'),    processosCtrl.excluirTipo);
