@@ -721,6 +721,15 @@ async function buscarIntegracoes(req, res) {
         // a chave atual (ver salvarIntegracao); só digitando uma nova ela é trocada.
         const temChave = !!String(cfg.chave || '').trim();
         resultado[r.modulo] = { ativo: !!r.ativo, ...cfg, chave: '', chaveDefinida: temChave };
+      } else if (r.modulo === 'nfse') {
+        // O certificado e a senha NUNCA voltam pro navegador (nem cifrados) — só um
+        // booleano dizendo se já existe um certificado salvo, e a validade (não é
+        // segredo, é só informativo pro admin ver quando precisa trocar).
+        const { certificadoCifrado, certificadoSenhaCifrada, ...resto } = cfg;
+        resultado[r.modulo] = {
+          ativo: !!r.ativo, ...resto,
+          certificadoDefinido: !!certificadoCifrado,
+        };
       } else {
         resultado[r.modulo] = { ativo: !!r.ativo, ...cfg };
       }
@@ -767,6 +776,74 @@ async function salvarIntegracao(req, res) {
         return erro(res, 'Informe a chave de API do provedor de IA escolhido.');
       }
       configuracoes.modelo = String(configuracoes.modelo || '').trim();
+    }
+
+    // Nota Fiscal (NFS-e): certificado e senha são sensíveis — nunca ficam em texto puro
+    // no banco, e a tela nunca os recebe de volta (ver buscarIntegracoes). Igual à IA:
+    // campo de certificado vazio aqui significa "não mexi nele", não "apague o que tem".
+    if (modulo === 'nfse') {
+      delete configuracoes.certificadoDefinido;
+      const { criptografar } = require('../utils/criptografiaSegredo');
+      const nfseService = require('../services/nfseService');
+
+      const modosValidos = ['fixa', 'perguntar'];
+      if (configuracoes.aliquotaSimplesModo && !modosValidos.includes(configuracoes.aliquotaSimplesModo)) {
+        return erro(res, 'Modo da alíquota do Simples Nacional inválido.');
+      }
+      if (configuracoes.retencaoIssModo && !modosValidos.includes(configuracoes.retencaoIssModo)) {
+        return erro(res, 'Modo da retenção de ISS inválido.');
+      }
+
+      const certificadoBase64 = String(configuracoes.certificadoBase64 || '').trim();
+      const certificadoSenha  = String(configuracoes.certificadoSenha  || '').trim();
+      delete configuracoes.certificadoBase64;
+      delete configuracoes.certificadoSenha;
+
+      if (certificadoBase64 || certificadoSenha) {
+        if (!certificadoBase64 || !certificadoSenha) {
+          return erro(res, 'Para trocar o certificado, envie o arquivo .pfx E a senha juntos.');
+        }
+        let extraido;
+        try {
+          extraido = nfseService.extrairCertificado(Buffer.from(certificadoBase64, 'base64'), certificadoSenha);
+        } catch (e) {
+          return erro(res, e.message);
+        }
+        configuracoes.certificadoCifrado = criptografar(certificadoBase64);
+        configuracoes.certificadoSenhaCifrada = criptografar(certificadoSenha);
+        configuracoes.certificadoValidade = extraido.validade.toISOString().slice(0, 10);
+        configuracoes.certificadoCnpjDetectado = extraido.cnpjCertificado;
+      } else {
+        // Nenhum arquivo novo enviado: mantém o certificado já salvo (se houver) em vez
+        // de apagá-lo — o front nunca reenvia essas chaves de volta (ver buscarIntegracoes).
+        const [existente] = await pool.execute(
+          `SELECT configuracoes FROM configuracoes_integracoes WHERE modulo = 'nfse' LIMIT 1`
+        );
+        const cfgAtual = (existente.length && existente[0].configuracoes)
+          ? (typeof existente[0].configuracoes === 'string' ? JSON.parse(existente[0].configuracoes) : existente[0].configuracoes)
+          : {};
+        if (cfgAtual.certificadoCifrado) {
+          configuracoes.certificadoCifrado = cfgAtual.certificadoCifrado;
+          configuracoes.certificadoSenhaCifrada = cfgAtual.certificadoSenhaCifrada;
+          configuracoes.certificadoValidade = cfgAtual.certificadoValidade;
+          configuracoes.certificadoCnpjDetectado = cfgAtual.certificadoCnpjDetectado;
+        }
+      }
+
+      if (ativo) {
+        const faltando = ['cnpj', 'inscricaoMunicipal', 'codigoMunicipio', 'codigoTributacaoNacional']
+          .filter(campo => !String(configuracoes[campo] || '').trim());
+        if (faltando.length) {
+          return erro(res, 'Preencha todos os dados fiscais obrigatórios antes de ativar a Nota Fiscal.');
+        }
+        if (!configuracoes.certificadoCifrado) {
+          return erro(res, 'Envie o certificado digital (.pfx) e a senha antes de ativar a Nota Fiscal.');
+        }
+      }
+
+      if (!configuracoes.serieDps) configuracoes.serieDps = '1';
+      if (!configuracoes.proximoNumeroDps) configuracoes.proximoNumeroDps = 1;
+      if (!configuracoes.ambiente) configuracoes.ambiente = 'homologacao';
     }
 
     // CNJ (DJEN): defesa no servidor, além da tela.
@@ -997,6 +1074,7 @@ const REFS_USUARIO = [
   ["parabens_enviados", "usuario_id"],
   ["audiencia_responsaveis", "criado_por"],
   ["audiencia_testemunhas", "criado_por"],
+  ["nota_fiscal", "usuario_id"],
 ];
 
 // DELETE /api/configuracoes/usuarios/:id — Exclui usuário
@@ -1009,7 +1087,7 @@ async function excluirUsuario(req, res) {
     if (parseInt(id) === req.usuario.id) return erro(res, 'Você não pode excluir seu próprio usuário', 403);
 
     // Regra nº1 do sistema: não excluir usuário referenciado em NENHUM lugar do sistema —
-    // 1 única consulta (UNION ALL) cobrindo as 105 colunas que guardam usuarios.id.
+    // 1 única consulta (UNION ALL) cobrindo as colunas que guardam usuarios.id (ver REFS_USUARIO acima).
     const sqlUniao = REFS_USUARIO
       .map(([tabela, coluna]) => `SELECT '${tabela}.${coluna}' AS ref, COUNT(*) AS total FROM \`${tabela}\` WHERE \`${coluna}\` = ?`)
       .join(' UNION ALL ');

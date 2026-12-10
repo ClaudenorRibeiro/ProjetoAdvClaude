@@ -1,0 +1,146 @@
+// Testes do mecanismo da Nota Fiscal (NFS-e) que NÃO dependem de rede nem de banco:
+// extração do certificado, montagem e assinatura do XML da DPS, classificação de erro.
+// NÃO testam (e não podem testar aqui) se o governo de verdade aceita o XML — isso só
+// um teste real contra a Homologação, com certificado e-CNPJ real, confirma (ver aviso
+// no topo de src/services/nfseService.js).
+const { test } = require('node:test');
+const assert = require('node:assert');
+const forge = require('node-forge');
+const { DOMParser } = require('@xmldom/xmldom');
+const xpath = require('xpath');
+const { SignedXml } = require('xml-crypto');
+
+const nfseService = require('../../src/services/nfseService');
+
+// Gera um certificado AUTOASSINADO só para testar o MECANISMO (não é um e-CNPJ real).
+function gerarCertificadoTeste(senha = 'senha123') {
+  const keys = forge.pki.rsa.generateKeyPair(2048);
+  const cert = forge.pki.createCertificate();
+  cert.publicKey = keys.publicKey;
+  cert.serialNumber = '01';
+  cert.validity.notBefore = new Date();
+  cert.validity.notAfter = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
+  const attrs = [{ name: 'commonName', value: 'ESCRITORIO TESTE:26307127000141' }];
+  cert.setSubject(attrs); cert.setIssuer(attrs);
+  cert.sign(keys.privateKey, forge.md.sha256.create());
+  const p12Asn1 = forge.pkcs12.toPkcs12Asn1(keys.privateKey, cert, senha);
+  const pfxBuffer = Buffer.from(forge.asn1.toDer(p12Asn1).getBytes(), 'binary');
+  return { pfxBuffer, certPem: forge.pki.certificateToPem(cert), keyPem: forge.pki.privateKeyToPem(keys.privateKey) };
+}
+
+test('extrairCertificado: lê certificado, chave e validade de um .pfx válido', () => {
+  const { pfxBuffer } = gerarCertificadoTeste('senha123');
+  const { certPem, keyPem, validade, cnpjCertificado } = nfseService.extrairCertificado(pfxBuffer, 'senha123');
+  assert.match(certPem, /BEGIN CERTIFICATE/);
+  assert.match(keyPem, /BEGIN (RSA )?PRIVATE KEY/);
+  assert.ok(validade instanceof Date);
+  assert.equal(cnpjCertificado, '26307127000141');
+});
+
+test('extrairCertificado: senha errada é recusada com mensagem clara', () => {
+  const { pfxBuffer } = gerarCertificadoTeste('senha-certa');
+  assert.throws(() => nfseService.extrairCertificado(pfxBuffer, 'senha-errada'), /senha incorreta/i);
+});
+
+test('extrairCertificado: arquivo que não é um .pfx é recusado', () => {
+  assert.throws(() => nfseService.extrairCertificado(Buffer.from('não é um certificado'), 'qualquer'), /inválido/i);
+});
+
+test('montarXmlDps: monta o Id da DPS com município + tipo de inscrição + CNPJ + série + número', () => {
+  const { xml, idInfDps } = nfseService.montarXmlDps({
+    ambiente: 'homologacao', cnpj: '26307127000141', inscricaoMunicipal: '000000055797326',
+    codigoMunicipio: '3550308', codigoTributacaoNacional: '1714001', serie: '1', numeroDps: '42',
+    tomador: { tipo: 'fisica', documento: '12345678909', nome: 'Fulano de Tal' },
+    valor: 2500, descricao: 'HONORARIOS ADVOCATICIOS', aliquotaSimples: 8.79, retencaoIss: false,
+  });
+  assert.equal(idInfDps, 'DPS355030822630712700014100001000000000000042');
+  assert.match(xml, /<DPS xmlns="http:\/\/www\.sped\.fazenda\.gov\.br\/nfse" versao="1\.00">/);
+  assert.match(xml, new RegExp(`Id="${idInfDps}"`));
+  assert.match(xml, /<tpAmb>2<\/tpAmb>/); // homologação = 2
+  assert.match(xml, /<CPF>12345678909<\/CPF>/);
+  assert.match(xml, /<xNome>Fulano de Tal<\/xNome>/);
+  assert.match(xml, /<vServ>2500\.00<\/vServ>/);
+});
+
+test('montarXmlDps: ambiente de produção vira tpAmb=1; tomador jurídica usa <CNPJ>', () => {
+  const { xml } = nfseService.montarXmlDps({
+    ambiente: 'producao', cnpj: '26307127000141', codigoMunicipio: '3550308',
+    codigoTributacaoNacional: '1714001', serie: '1', numeroDps: '1',
+    tomador: { tipo: 'juridica', documento: '11222333000181', nome: 'Empresa Teste Ltda' },
+    valor: 100, descricao: 'X',
+  });
+  assert.match(xml, /<tpAmb>1<\/tpAmb>/);
+  assert.match(xml, /<CNPJ>11222333000181<\/CNPJ>/);
+});
+
+test('montarXmlDps: escapa caracteres especiais na descrição (nunca quebra o XML)', () => {
+  const { xml } = nfseService.montarXmlDps({
+    ambiente: 'homologacao', cnpj: '26307127000141', codigoMunicipio: '3550308',
+    codigoTributacaoNacional: '1714001', serie: '1', numeroDps: '1',
+    tomador: { tipo: 'fisica', documento: '12345678909', nome: 'A & B <teste> "aspas"' },
+    valor: 10, descricao: 'Serviço de "acordo" & referência <especial>',
+  });
+  assert.doesNotMatch(xml, /<xDescServ>Serviço de "acordo"/); // não deve ir cru
+  assert.match(xml, /&amp;/);
+  assert.match(xml, /&lt;especial&gt;/);
+});
+
+test('assinarXml: produz uma assinatura válida, com <Signature> IRMÃO de <infDPS> (não aninhado)', () => {
+  const { certPem, keyPem } = gerarCertificadoTeste();
+  const { xml, idInfDps } = nfseService.montarXmlDps({
+    ambiente: 'homologacao', cnpj: '26307127000141', codigoMunicipio: '3550308',
+    codigoTributacaoNacional: '1714001', serie: '1', numeroDps: '1',
+    tomador: { tipo: 'fisica', documento: '12345678909', nome: 'Fulano' },
+    valor: 10, descricao: 'teste',
+  });
+  const assinado = nfseService.assinarXml(xml, certPem, keyPem, idInfDps);
+
+  assert.match(assinado, /<\/infDPS>\s*<Signature/); // Signature logo após infDPS fechar, dentro de DPS
+
+  const doc = new DOMParser().parseFromString(assinado, 'text/xml');
+  const sigNode = xpath.select("//*[local-name(.)='Signature']", doc)[0];
+  const verificador = new SignedXml({ publicCert: certPem });
+  verificador.loadSignature(sigNode);
+  assert.equal(verificador.checkSignature(assinado), true);
+});
+
+test('assinarXml: qualquer alteração no conteúdo invalida a assinatura', () => {
+  const { certPem, keyPem } = gerarCertificadoTeste();
+  const { xml, idInfDps } = nfseService.montarXmlDps({
+    ambiente: 'homologacao', cnpj: '26307127000141', codigoMunicipio: '3550308',
+    codigoTributacaoNacional: '1714001', serie: '1', numeroDps: '1',
+    tomador: { tipo: 'fisica', documento: '12345678909', nome: 'Fulano' },
+    valor: 10, descricao: 'teste',
+  });
+  const assinado = nfseService.assinarXml(xml, certPem, keyPem, idInfDps);
+  const adulterado = assinado.replace('<vServ>10.00</vServ>', '<vServ>99999.00</vServ>');
+
+  const doc = new DOMParser().parseFromString(adulterado, 'text/xml');
+  const sigNode = xpath.select("//*[local-name(.)='Signature']", doc)[0];
+  const verificador = new SignedXml({ publicCert: certPem });
+  verificador.loadSignature(sigNode);
+  assert.equal(verificador.checkSignature(adulterado), false);
+});
+
+test('compactarBase64: gera uma string base64 não vazia e reversível (gunzip volta ao XML original)', () => {
+  const zlib = require('zlib');
+  const xmlOriginal = '<DPS>teste</DPS>';
+  const b64 = nfseService.compactarBase64(xmlOriginal);
+  assert.ok(b64.length > 0);
+  const devolta = zlib.gunzipSync(Buffer.from(b64, 'base64')).toString('utf8');
+  assert.equal(devolta, xmlOriginal);
+});
+
+test('classificarErro: erro de rede é temporário; recusa do governo é definitivo', () => {
+  assert.equal(nfseService.classificarErro({ code: 'ETIMEDOUT' }), 'temporario');
+  assert.equal(nfseService.classificarErro({ code: 'ECONNREFUSED' }), 'temporario');
+  assert.equal(nfseService.classificarErro(new Error('Tempo esgotado ao falar com o Emissor Nacional')), 'temporario');
+  assert.equal(nfseService.classificarErro({ statusCode: 503 }), 'temporario');
+  assert.equal(nfseService.classificarErro({ statusCode: 400 }), 'definitivo');
+  assert.equal(nfseService.classificarErro(new Error('CNPJ inválido')), 'definitivo');
+});
+
+test('formatarDataHoraLocalSp: sempre termina com -03:00 (nunca "Z"/UTC puro)', () => {
+  const dh = nfseService.formatarDataHoraLocalSp(new Date());
+  assert.match(dh, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}-03:00$/);
+});

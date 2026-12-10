@@ -5,7 +5,7 @@
 -- Gerado em 31/08/2026 a partir do banco LOCAL (sistema_advocacia), via:
 --   mysqldump --no-data --databases --add-drop-database
 --             --routines --triggers --events sistema_advocacia
--- Contém 98 tabelas — SOMENTE A ESTRUTURA, sem nenhum dado.
+-- Contém 102 tabelas — SOMENTE A ESTRUTURA, sem nenhum dado.
 -- (79 do dump de 31/08/2026 + tipo_documento_pendencia, pendencia_documento,
 --  pendencia_documento_item e pendencia_documento_responsavel, do módulo
 --  "Pendências de Documentos"; + acordo_parcela_multa, do módulo de multa
@@ -1369,6 +1369,42 @@ CREATE TABLE `nacionalidade` (
   `nome` varchar(50) NOT NULL,
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB AUTO_INCREMENT=4 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `nota_fiscal`
+--
+
+DROP TABLE IF EXISTS `nota_fiscal`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `nota_fiscal` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `origem_tipo` varchar(10) NOT NULL COMMENT 'parcela | multa — acordo avulso e um tipo de acordo com 1 parcela, mesma tabela acordo_parcela',
+  `origem_id` int NOT NULL,
+  `tomador_tipo` varchar(10) DEFAULT NULL COMMENT 'fisica | juridica',
+  `tomador_pessoa_id` int DEFAULT NULL,
+  `valor` decimal(15,2) NOT NULL,
+  `descricao` varchar(500) NOT NULL,
+  `aliquota_simples_usada` decimal(5,2) DEFAULT NULL,
+  `retencao_iss_usada` tinyint(1) DEFAULT NULL,
+  `ambiente` varchar(12) NOT NULL DEFAULT 'homologacao' COMMENT 'homologacao | producao',
+  `serie_dps` varchar(5) DEFAULT NULL,
+  `numero_dps` bigint DEFAULT NULL,
+  `numero_nfse` varchar(20) DEFAULT NULL,
+  `chave_acesso` varchar(60) DEFAULT NULL,
+  `xml_nfse` longtext COMMENT 'XML oficial retornado pelo governo após emitir, para download',
+  `status` varchar(25) NOT NULL DEFAULT 'pendente' COMMENT 'pendente | enviando | emitida | erro | cancelamento_pendente | cancelada',
+  `mensagem_erro` text,
+  `tentativas` int NOT NULL DEFAULT '0',
+  `proxima_tentativa_em` datetime DEFAULT NULL,
+  `usuario_id` int DEFAULT NULL,
+  `criado_em` datetime DEFAULT CURRENT_TIMESTAMP,
+  `atualizado_em` datetime DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_nota_fiscal_origem` (`origem_tipo`,`origem_id`),
+  KEY `idx_nota_fiscal_status` (`status`,`proxima_tentativa_em`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='Notas fiscais (NFS-e) emitidas ou em tentativa, a partir de uma parcela/multa/avulso recebido.';
 /*!40101 SET character_set_client = @saved_cs_client */;
 
 --

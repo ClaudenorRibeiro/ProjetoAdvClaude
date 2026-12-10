@@ -41,6 +41,10 @@ PARA RODAR NO HEIDISQL (banco)
                                                             a coluna conta_corrente.parceria_id, MIGRA o parceiro unico que ja existia em cada parcela/multa para a tabela nova e
                                                             so entao remove as colunas antigas (parceria_*/repasse_parceiro_*) de acordo_parcela e acordo_parcela_multa. Nao
                                                             depende de versao numerada; pode rodar em qualquer banco com a tabela acordo_parcela. Repetivel. Termina com PRONTO.
+  sql_nota_fiscal_para_heidi.sql                 IMPORTANTE  Nota Fiscal / NFS-e (10/12/2026): cria a tabela nota_fiscal (uma linha por nota emitida/em tentativa). A
+                                                            configuracao fiscal (CNPJ, certificado, aliquota, etc.) usa a tabela configuracoes_integracoes que ja existe
+                                                            (modulo 'nfse') - sem tabela nova pra isso. Feature nasce DESLIGADA ate alguem ativar em Configuracoes. Nao
+                                                            depende de versao numerada; pode rodar em qualquer banco com a tabela acordo_parcela. Repetivel. Termina com PRONTO.
   sql_vigilancias_para_heidi.sql                IMPORTANTE  Vigilancia do processo (05/11/2026): cria as tabelas vigilancia_tipo, vigilancia e vigilancia_usuario (lembrete sem data
                                                             que fica de olho num processo, ex.: Recurso adesivo) e ja grava o tipo "Recurso adesivo". Nao depende de versao numerada;
                                                             pode rodar em qualquer banco do sistema. Repetivel; recusa banco sem tblproc/usuarios/logs_auditoria. Termina com PRONTO.

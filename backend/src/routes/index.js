@@ -62,6 +62,7 @@ const tarefasCtrl       = require('../controllers/tarefasController');
 const audienciasCtrl    = require('../controllers/audienciasController');
 const financeiroCtrl    = require('../controllers/financeiroController');
 const financeiroAtividadeCtrl = require('../controllers/financeiroAtividadeController');
+const notaFiscalCtrl = require('../controllers/notaFiscalController');
 const formaPagamentoCtrl = require('../controllers/formaPagamentoController');
 const instituicaoFinanceiraCtrl = require('../controllers/instituicaoFinanceiraController');
 const andamentoCtrl     = require('../controllers/andamentoController');
@@ -343,6 +344,16 @@ router.put('/financeiro/parcela/:id/repasse/desfazer',     autenticar, verificar
 router.get('/financeiro/atividade',                        autenticar, verificarPermissao('financeiro','historico'),  financeiroAtividadeCtrl.atividade);
 router.get('/financeiro/acordo/:id/historico',             autenticar, verificarPermissao('financeiro','historico'),  financeiroAtividadeCtrl.atividadeDoAcordo);
 router.get('/financeiro/parcela/:id/historico',            autenticar, verificarPermissao('financeiro','visualizar'), financeiroCtrl.buscarHistoricoParcela);
+
+// Nota Fiscal (NFS-e) — a feature só aparece/funciona se o escritório tiver ativado em Configurações.
+// "situacao-ativa" é só leitura (booleano), sem exigir a permissão do módulo (mesma lógica de
+// /processos/auxiliares) — é o próprio menu do Financeiro que decide, com ela, se mostra "Gerar nota fiscal".
+router.get('/financeiro/notas-fiscais/situacao-ativa',     autenticar, notaFiscalCtrl.situacao);
+router.get('/financeiro/notas-fiscais/exportar',           autenticar, verificarPermissao('notas_fiscais','visualizar'), notaFiscalCtrl.exportarExcel);
+router.get('/financeiro/notas-fiscais',                    autenticar, verificarPermissao('notas_fiscais','visualizar'), notaFiscalCtrl.listar);
+router.post('/financeiro/notas-fiscais',                   autenticar, verificarPermissao('notas_fiscais','cadastrar'), notaFiscalCtrl.emitir);
+router.get('/financeiro/notas-fiscais/:id/xml',            autenticar, verificarPermissao('notas_fiscais','visualizar'), notaFiscalCtrl.baixarXml);
+router.post('/financeiro/notas-fiscais/:id/tentar-novamente', autenticar, verificarPermissao('notas_fiscais','cadastrar'), notaFiscalCtrl.tentarNovamente);
 
 // Formas de pagamento — cadastro no menu Controle (admin); a lista também alimenta o select do recebimento.
 // Escrever (criar/editar/excluir) é só admin — mesma trava da tela, não a permissão comum do Financeiro.

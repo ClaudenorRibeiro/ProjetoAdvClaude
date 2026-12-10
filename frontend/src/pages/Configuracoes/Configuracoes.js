@@ -55,6 +55,7 @@ const MODULOS_PERM = [
   { chave: 'financeiro',   label: 'Financeiro (Histórico = ver a aba Atividade e o histórico do acordo)', submodulos: [
     { chave: 'financeiro.repasses', label: 'Repasses (registrar e desfazer) — marque Alterar' },
   ]},
+  { chave: 'notas_fiscais', label: 'Notas Fiscais (NFS-e) — só aparece se o escritório tiver ativado em Configurações' },
   { chave: 'documentos',   label: 'Documentos (menu)', submodulos: [
     { chave: 'documentos.modelos', label: 'Modelos de documento' },
   ]},
@@ -1523,7 +1524,7 @@ function TabIntegracoes() {
     try {
       // `chaveDefinida` é só um aviso pra tela (não é config de verdade) — não some se
       // for enviado, mas não faz sentido guardar no JSON de configuração.
-      const { chaveDefinida, ...payload } = integracoes[modulo] || {};
+      const { chaveDefinida, certificadoDefinido, certificadoValidade, ...payload } = integracoes[modulo] || {};
       await configuracaoAPI.salvarIntegracao(modulo, payload);
       toast.success(`Configurações de ${modulo} salvas!`);
     } catch { toast.error('Erro ao salvar'); }
@@ -1538,6 +1539,7 @@ function TabIntegracoes() {
   const email     = integracoes.email     || {};
   const comtele   = integracoes.comtele   || {};
   const ia        = integracoes.ia        || {};
+  const nfse      = integracoes.nfse      || {};
 
   // Lista de OABs monitoradas no CNJ (cada item: { numero, uf }).
   const oabsCnj = Array.isArray(cnj.oabs) ? cnj.oabs : [];
@@ -1846,6 +1848,146 @@ function TabIntegracoes() {
         <button className="btn btn-primary" onClick={() => salvarModulo('email')}
           disabled={salvando === 'email'}>
           {salvando === 'email' ? 'Salvando...' : 'Salvar configurações de E-mail'}
+        </button>
+      </div>
+
+      {/* Nota Fiscal (NFS-e) — emissão a partir do Financeiro. Nasce desligada: enquanto não
+          for ativada aqui (com os dados obrigatórios), não aparece em nenhuma tela. */}
+      <div className="card">
+        <div style={{display:'flex',alignItems:'center',gap:'12px',marginBottom:'16px'}}>
+          <h3 style={{margin:0,fontSize:'15px',color:'#1e2a3a'}}>Nota Fiscal (NFS-e)</h3>
+          <label style={{display:'flex',alignItems:'center',gap:'6px',cursor:'pointer',marginLeft:'auto'}}>
+            <input type="checkbox" checked={!!nfse.ativo}
+              onChange={e => setModulo('nfse','ativo', e.target.checked)} />
+            <span style={{fontSize:'13px'}}>Ativada</span>
+          </label>
+        </div>
+        <div className="form-group">
+          <label className="form-label">Ambiente</label>
+          <select aria-label="Ambiente" className="form-control" value={nfse.ambiente || 'homologacao'}
+            onChange={e => setModulo('nfse','ambiente', e.target.value)}>
+            <option value="homologacao">Teste (Homologação) — nenhuma nota tem validade fiscal</option>
+            <option value="producao">Real (Produção)</option>
+          </select>
+          <small style={{ color: '#5b6472' }}>
+            Fique em Homologação até confirmar que tudo está certo. Só um administrador pode trocar.
+          </small>
+        </div>
+        <div className="grid-2">
+          <div className="form-group">
+            <label className="form-label">CNPJ do escritório</label>
+            <input aria-label="CNPJ do escritório" className="form-control" value={nfse.cnpj || ''}
+              onChange={e => setModulo('nfse','cnpj', e.target.value.replace(/\D/g, ''))} placeholder="Só números" />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Inscrição municipal</label>
+            <input aria-label="Inscrição municipal" className="form-control" value={nfse.inscricaoMunicipal || ''}
+              onChange={e => setModulo('nfse','inscricaoMunicipal', e.target.value)} />
+          </div>
+        </div>
+        <div className="grid-2">
+          <div className="form-group">
+            <label className="form-label">Código do município (IBGE)</label>
+            <input aria-label="Código do município" className="form-control" value={nfse.codigoMunicipio || ''}
+              onChange={e => setModulo('nfse','codigoMunicipio', e.target.value.replace(/\D/g, ''))} placeholder="Ex.: 3550308" />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Regime tributário</label>
+            <input aria-label="Regime tributário" className="form-control" value={nfse.regimeTributario || ''}
+              onChange={e => setModulo('nfse','regimeTributario', e.target.value)} placeholder="Ex.: Simples Nacional" />
+          </div>
+        </div>
+        <div className="grid-2">
+          <div className="form-group">
+            <label className="form-label">Código de Tributação Nacional</label>
+            <input aria-label="Código de Tributação Nacional" className="form-control" value={nfse.codigoTributacaoNacional || ''}
+              onChange={e => setModulo('nfse','codigoTributacaoNacional', e.target.value)} placeholder="Ex.: 1714001" />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Código Complementar Municipal</label>
+            <input aria-label="Código Complementar Municipal" className="form-control" value={nfse.codigoTributacaoMunicipal || ''}
+              onChange={e => setModulo('nfse','codigoTributacaoMunicipal', e.target.value)} />
+          </div>
+        </div>
+        <div className="form-group">
+          <label className="form-label">Item da NBS (opcional)</label>
+          <input aria-label="Item da NBS" className="form-control" value={nfse.itemNbs || ''}
+            onChange={e => setModulo('nfse','itemNbs', e.target.value)} />
+        </div>
+
+        <h4 style={{fontSize:'13px',color:'#1e2a3a',marginTop:'20px'}}>Alíquota do Simples Nacional</h4>
+        <div className="grid-2">
+          <div className="form-group">
+            <label className="form-label">Modo</label>
+            <select aria-label="Modo da alíquota do Simples Nacional" className="form-control" value={nfse.aliquotaSimplesModo || 'fixa'}
+              onChange={e => setModulo('nfse','aliquotaSimplesModo', e.target.value)}>
+              <option value="fixa">Fixo (usa sempre o valor abaixo)</option>
+              <option value="perguntar">Perguntar na hora de emitir</option>
+            </select>
+          </div>
+          <div className="form-group">
+            <label className="form-label">{nfse.aliquotaSimplesModo === 'perguntar' ? 'Valor sugerido (%)' : 'Valor (%)'}</label>
+            <input aria-label="Alíquota do Simples Nacional" className="form-control" value={nfse.aliquotaSimplesValor ?? ''}
+              onChange={e => setModulo('nfse','aliquotaSimplesValor', e.target.value)} placeholder="Ex.: 8,79" />
+          </div>
+        </div>
+
+        <h4 style={{fontSize:'13px',color:'#1e2a3a',marginTop:'20px'}}>Retenção de ISS pelo tomador</h4>
+        <div className="grid-2">
+          <div className="form-group">
+            <label className="form-label">Modo</label>
+            <select aria-label="Modo da retenção de ISS" className="form-control" value={nfse.retencaoIssModo || 'fixa'}
+              onChange={e => setModulo('nfse','retencaoIssModo', e.target.value)}>
+              <option value="fixa">Fixo (usa sempre a opção abaixo)</option>
+              <option value="perguntar">Perguntar na hora de emitir</option>
+            </select>
+          </div>
+          <label style={{display:'flex',alignItems:'center',gap:'6px',marginTop:'28px'}}>
+            <input type="checkbox" checked={!!nfse.retencaoIssFixo}
+              onChange={e => setModulo('nfse','retencaoIssFixo', e.target.checked)} />
+            <span style={{fontSize:'13px'}}>Houve retenção (quando o modo é "Fixo")</span>
+          </label>
+        </div>
+
+        <h4 style={{fontSize:'13px',color:'#1e2a3a',marginTop:'20px'}}>Certificado digital (.pfx)</h4>
+        <div className="form-group">
+          <label className="form-label">Arquivo do certificado</label>
+          <input aria-label="Arquivo do certificado" type="file" accept=".pfx,.p12" className="form-control"
+            onChange={e => {
+              const arquivo = e.target.files?.[0];
+              if (!arquivo) return;
+              const leitor = new FileReader();
+              leitor.onload = () => {
+                const base64 = String(leitor.result || '').split(',')[1] || '';
+                setModulo('nfse', 'certificadoBase64', base64);
+              };
+              leitor.readAsDataURL(arquivo);
+            }} />
+          <small style={{ color: '#5b6472' }}>
+            {nfse.certificadoDefinido
+              ? `Já existe um certificado salvo${nfse.certificadoValidade ? `, válido até ${formatarData(nfse.certificadoValidade)}` : ''}. Escolha um arquivo só para trocar.`
+              : 'Nenhum certificado salvo ainda.'}
+          </small>
+        </div>
+        <div className="form-group">
+          <label className="form-label">Senha do certificado</label>
+          <input aria-label="Senha do certificado" type="password" autoComplete="new-password" className="form-control"
+            value={nfse.certificadoSenha || ''} onChange={e => setModulo('nfse','certificadoSenha', e.target.value)}
+            placeholder={nfse.certificadoDefinido ? '•••••••• (deixe em branco para manter)' : ''} />
+          <small style={{ color: '#5b6472' }}>
+            Para trocar o certificado, escolha o arquivo E digite a senha dele — os dois juntos.
+          </small>
+        </div>
+        <div className="form-group">
+          <label className="form-label">Avisar o vencimento do certificado com quantos dias de antecedência</label>
+          <input aria-label="Dias de aviso do vencimento do certificado" type="number" min="1" className="form-control"
+            style={{ maxWidth: '140px' }} value={nfse.diasAlertaCertificado ?? 30}
+            onChange={e => setModulo('nfse','diasAlertaCertificado', e.target.value)} />
+        </div>
+
+        <button className="btn btn-primary" onClick={() => salvarModulo('nfse')}
+          disabled={salvando === 'nfse'}>
+          {salvando === 'nfse' ? 'Salvando...' : 'Salvar configurações de Nota Fiscal'}
         </button>
       </div>
     </div>

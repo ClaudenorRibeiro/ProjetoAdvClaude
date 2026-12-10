@@ -15,6 +15,7 @@ import MenuAcoes from '../../components/MenuAcoes';
 import { ModalGerar } from '../../components/GerarDocumento';
 import { clientesDoProcesso, clienteUnico, destinoClienteDaParcela, contaEscritorioPadrao, formaUnica, destinoSugerido } from './destinoPadrao';
 import AtividadeFinanceiro, { ModalHistoricoAcordo } from './AtividadeFinanceiro';
+import NotasFiscais from './NotasFiscais';
 import { rotuloTipoAcordo, rotuloCurtoTipoAcordo } from './tipoAcordo';
 import { recalcularParcelasAoEditarBruto, soNumeroParcelas } from '../../utils/acordoParcelas';
 
@@ -108,6 +109,11 @@ export default function Financeiro() {
   const podeExcluir   = temPermissao('financeiro', 'excluir');
   const podeRepassar  = temPermissao('financeiro.repasses', 'alterar');   // fazer e desfazer repasses (permissão própria)
   const podeVerAtividade = temPermissao('financeiro', 'historico');       // aba Atividade: quem fez o quê e quando
+  const podeVerNfse = temPermissao('notas_fiscais', 'visualizar');
+  const podeEmitirNfse = temPermissao('notas_fiscais', 'cadastrar');
+  const [nfseConfig, setNfseConfig] = useState(null); // null = ainda não carregou; { ativo, aliquotaSimplesModo, ... }
+  useEffect(() => { financeiroAPI.nfseSituacaoAtiva().then(({ data }) => { if (data.ok) setNfseConfig(data.dados); }).catch(() => {}); }, []);
+  const nfseAtiva = !!nfseConfig?.ativo;
 
   const [pastas, setPastas]         = useState([]);
   const [buscaPasta, setBuscaPasta] = useState('');
@@ -217,11 +223,17 @@ export default function Financeiro() {
             Atividade
           </button>
         )}
+        {nfseAtiva && podeVerNfse && (
+          <button className={`btn ${aba === 'notasFiscais' ? 'btn-primary' : 'btn-outline'}`} onClick={() => setAba('notasFiscais')}>
+            Notas Fiscais
+          </button>
+        )}
       </div>
 
       {aba === 'repasses' && <RepassesView podeAlterar={podeRepassar} onMudou={carregar} />}
       {aba === 'consulta' && <ConsultaFinanceiro />}
       {aba === 'atividade' && podeVerAtividade && <AtividadeFinanceiro />}
+      {aba === 'notasFiscais' && nfseAtiva && podeVerNfse && <NotasFiscais />}
 
       {aba === 'processo' && (<>
       {/* Seleção pasta -> processo */}
@@ -296,7 +308,8 @@ export default function Financeiro() {
                   podeAlterar={podeAlterar} podeExcluir={podeExcluir}
                   onEditar={() => { setAcordoEditando(a.id); setModalAcordo(true); }}
                   onExcluir={() => excluirAcordo(a)}
-                  onMudou={carregar} />
+                  onMudou={carregar}
+                  numProc={processoSel?.numProc} nfseAtiva={nfseAtiva} podeEmitirNfse={podeEmitirNfse} nfseConfig={nfseConfig} />
               ))}
             </div>
           )}
@@ -1148,7 +1161,7 @@ export function ModalHistoricoLancamento({ lancamento, onFechar }) {
 // ============================================================
 // BLOCO DE UM ACORDO (resumo + parcelas, com baixa)
 // ============================================================
-export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcluir, onMudou, onAbrirRepasses }) {
+export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcluir, onMudou, onAbrirRepasses, numProc, nfseAtiva, podeEmitirNfse, nfseConfig }) {
   const { temPermissao } = useAuth();
   const podeRepassar = temPermissao('financeiro.repasses', 'alterar');   // repasse tem permissão própria (não depende de Alterar)
   const [historicoAcordo, setHistoricoAcordo] = useState(false);
@@ -1163,6 +1176,7 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
   const [recebendoMulta, setRecebendoMulta] = useState(null); // parcela aguardando a data do recebimento da multa
   const [confirmar, setConfirmar] = useState(null); // confirmação genérica (ex.: remover multa)
   const [quitandoTudo, setQuitandoTudo] = useState(null); // parcelas pendentes aguardando a janela "Quitar tudo"
+  const [notaFiscalDe, setNotaFiscalDe] = useState(null); // { parcela, multa: bool } — abre o modal de emissão de nota fiscal
   const cancelado = acordo.status === 'cancelado';
   const tipoLabel = rotuloTipoAcordo(acordo.tipo);
   const semHonorario = acordo.tipo === 'avulso';   // recebimento avulso: todo o valor é do escritório (sem honorário, líquido nem multa)
@@ -1457,6 +1471,9 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
                         oculto: !(podeAlterar && p.multa && p.multa.status === 'pago'),
                         onClick: () => pedirDesfazerMulta(p) },
                       { label: 'Histórico', icone: '📋', onClick: () => setHistoricoDe(p) },
+                      { label: 'Gerar nota fiscal', icone: '🧾',
+                        oculto: !(nfseAtiva && podeEmitirNfse && p.status === 'pago'),
+                        onClick: () => setNotaFiscalDe({ parcela: p, multa: false }) },
                       { label: 'Recibo', icone: '📄',
                         submenu: [
                           { label: 'Recibo — Cliente', icone: '📄',
@@ -1524,6 +1541,9 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
                         { label: 'Desfazer recebimento da multa', icone: '↩️',
                           oculto: !(podeAlterar && p.multa.status === 'pago'),
                           onClick: () => pedirDesfazerMulta(p) },
+                        { label: 'Gerar nota fiscal', icone: '🧾',
+                          oculto: !(nfseAtiva && podeEmitirNfse && p.multa.status === 'pago'),
+                          onClick: () => setNotaFiscalDe({ parcela: p, multa: true }) },
                       ]} />
                     </td>
                   </tr>
@@ -1577,6 +1597,11 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
           contaPadrao={acordo.conta_financeira_id}
           onCancelar={() => setRecebendoMulta(null)}
           onConfirmar={(dados) => receberMulta(recebendoMulta, dados)} />
+      )}
+      {notaFiscalDe && nfseConfig && (
+        <ModalEmitirNotaFiscal dados={notaFiscalDe} acordo={acordo} numProc={numProc} nfseConfig={nfseConfig}
+          onCancelar={() => setNotaFiscalDe(null)}
+          onConfirmar={() => setNotaFiscalDe(null)} />
       )}
       {confirmar && <ModalConfirmar {...confirmar} onCancelar={() => setConfirmar(null)} />}
     </div>
@@ -1839,6 +1864,106 @@ function ModalReceberParcela({ parcela, onCancelar, onConfirmar, titulo, valorEx
           <button className="btn btn-secondary" onClick={onCancelar}>Cancelar</button>
           <button className="btn btn-primary" onClick={confirmar} disabled={salvando}>
             {salvando ? 'Salvando...' : 'Confirmar recebimento'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================
+// MODAL: "Gerar nota fiscal" (NFS-e) — valor/descrição/tomador vêm pré-preenchidos (do
+// honorário da parcela/multa e do cliente do acordo) mas sempre editáveis; alíquota do
+// Simples Nacional e retenção de ISS só aparecem aqui se o admin configurou "perguntar
+// na hora" para aquele campo (ver Configurações → Nota Fiscal) — senão usam o valor fixo
+// direto, sem perguntar nada.
+// ============================================================
+function ModalEmitirNotaFiscal({ dados, acordo, numProc, nfseConfig, onCancelar, onConfirmar }) {
+  const { parcela: p, multa } = dados;
+  const alvo = multa ? p.multa : p;
+  const [valor, setValor] = useState(numeroParaMascaraMoeda(alvo.honor_valor));
+  const percentualTxt = alvo.honor_tipo === 'percent' && alvo.honor_percentual != null ? `${alvo.honor_percentual}% ` : '';
+  const [descricao, setDescricao] = useState(
+    `HONORÁRIOS ADVOCATÍCIOS NO IMPORTE DE ${percentualTxt}REFERENTE ${acordo.descricao || rotuloTipoAcordo(acordo.tipo)} NO PROCESSO ${numProc || ''}`.trim()
+  );
+  const [clientes, setClientes] = useState([]);
+  const [tomador, setTomador] = useState(
+    acordo.beneficiario_cliente_tipo && acordo.beneficiario_cliente_id
+      ? `${acordo.beneficiario_cliente_tipo}:${acordo.beneficiario_cliente_id}` : ''
+  );
+  const [aliquota, setAliquota] = useState(nfseConfig.aliquotaSimplesValor != null ? String(nfseConfig.aliquotaSimplesValor) : '');
+  const [retencao, setRetencao] = useState(!!nfseConfig.retencaoIssFixo);
+  const [enviando, setEnviando] = useState(false);
+
+  useEffect(() => {
+    financeiroAPI.beneficiariosProcesso(acordo.processo_id)
+      .then(({ data }) => { if (data.ok) setClientes(clientesDoProcesso(data.dados)); })
+      .catch(() => toast.error('Erro ao carregar os clientes do processo'));
+  }, [acordo.processo_id]);
+
+  async function confirmar() {
+    const [tomadorTipo, tomadorPessoaId] = tomador.split(':');
+    if (!tomadorTipo || !tomadorPessoaId) return toast.error('Escolha o tomador (cliente) da nota.');
+    const valorNum = parseMoeda(valor);
+    if (!(valorNum > 0)) return toast.error('Informe um valor válido.');
+    if (!descricao.trim()) return toast.error('Informe a descrição do serviço.');
+    setEnviando(true);
+    try {
+      await financeiroAPI.nfseEmitir({
+        origemTipo: multa ? 'multa' : 'parcela',
+        origemId: multa ? p.multa.id : p.id,
+        valor: valorNum, descricao: descricao.trim(),
+        tomadorTipo, tomadorPessoaId,
+        aliquotaSimples: nfseConfig.aliquotaSimplesModo === 'perguntar' ? parseFloat(String(aliquota).replace(',', '.')) : undefined,
+        retencaoIss: nfseConfig.retencaoIssModo === 'perguntar' ? retencao : undefined,
+      });
+      toast.success('Emissão da nota fiscal iniciada — acompanhe em "Notas Fiscais".');
+      onConfirmar();
+    } catch (err) { toast.error(err.response?.data?.mensagem || 'Erro ao gerar a nota fiscal'); }
+    finally { setEnviando(false); }
+  }
+
+  return (
+    <div className="modal-overlay" style={{ zIndex: 1100 }}>
+      <div className="modal-box" style={{ maxWidth: '480px' }}>
+        <div className="modal-header">
+          <h3>Gerar nota fiscal</h3>
+          <button className="modal-fechar" onClick={onCancelar}>✕</button>
+        </div>
+        <div className="modal-body">
+          <div className="form-group">
+            <label className="form-label">Tomador (cliente) *</label>
+            <select aria-label="Tomador (cliente)" className="form-control" value={tomador} onChange={e => setTomador(e.target.value)}>
+              <option value="">Selecione...</option>
+              {clientes.map(c => <option key={`${c.tipo}:${c.id}`} value={`${c.tipo}:${c.id}`}>{c.nome}</option>)}
+            </select>
+          </div>
+          <div className="form-group">
+            <label className="form-label">Valor *</label>
+            <input aria-label="Valor" className="form-control" value={valor} onChange={e => setValor(mascaraMoeda(e.target.value))} />
+          </div>
+          <div className="form-group">
+            <label className="form-label">Descrição do serviço *</label>
+            <textarea aria-label="Descrição do serviço" className="form-control" rows={3} maxLength={500}
+              value={descricao} onChange={e => setDescricao(e.target.value)} />
+          </div>
+          {nfseConfig.aliquotaSimplesModo === 'perguntar' && (
+            <div className="form-group">
+              <label className="form-label">Alíquota do Simples Nacional (%) *</label>
+              <input aria-label="Alíquota do Simples Nacional" className="form-control" value={aliquota} onChange={e => setAliquota(e.target.value)} />
+            </div>
+          )}
+          {nfseConfig.retencaoIssModo === 'perguntar' && (
+            <label style={{ display: 'flex', gap: 6, alignItems: 'center', marginTop: 8 }}>
+              <input type="checkbox" checked={retencao} onChange={e => setRetencao(e.target.checked)} />
+              Houve retenção de ISS pelo tomador
+            </label>
+          )}
+        </div>
+        <div className="modal-footer">
+          <button className="btn btn-secondary" onClick={onCancelar}>Cancelar</button>
+          <button className="btn btn-primary" onClick={confirmar} disabled={enviando}>
+            {enviando ? 'Enviando...' : 'Emitir'}
           </button>
         </div>
       </div>

@@ -397,6 +397,13 @@ export const financeiroAPI = {
   criarInstituicaoFinanceira:     (dados) => api.post('/financeiro/instituicoes-financeiras', dados),
   atualizarInstituicaoFinanceira: (id, dados) => api.put(`/financeiro/instituicoes-financeiras/${id}`, dados),
   excluirInstituicaoFinanceira:   (id) => api.delete(`/financeiro/instituicoes-financeiras/${id}`),
+  // Nota Fiscal (NFS-e)
+  nfseSituacaoAtiva:  () => api.get('/financeiro/notas-fiscais/situacao-ativa'),
+  nfseListar:         (params) => api.get('/financeiro/notas-fiscais', { params }),
+  nfseEmitir:         (dados) => api.post('/financeiro/notas-fiscais', dados),
+  nfseTentarNovamente:(id) => api.post(`/financeiro/notas-fiscais/${id}/tentar-novamente`),
+  nfseBaixarXml:      (id) => api.get(`/financeiro/notas-fiscais/${id}/xml`, { responseType: 'blob' }),
+  nfseExportarExcel:  (params) => api.get('/financeiro/notas-fiscais/exportar', { params, responseType: 'blob' }),
 };
 
 // ============================================================

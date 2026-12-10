@@ -1,0 +1,219 @@
+// Nota Fiscal (NFS-e): configuração (ativar/desativar, certificado, alíquota/retenção
+// fixo-ou-perguntar) e emissão a partir de uma parcela/multa recebida.
+//
+// IMPORTANTE: o passo que realmente FALA com o governo (`enviarNfse`) não pode ser
+// confirmado aqui nem na bateria completa do usuário — exige um certificado e-CNPJ real
+// e acesso à rede do Emissor Nacional. Os testes abaixo usam um certificado AUTOASSINADO
+// (gerado na hora, só para testar o MECANISMO) e aceitam que a emissão real termine em
+// 'erro' (rede/validação) — o que importa aqui é que o sistema nunca quebra e sempre
+// grava o que aconteceu (nunca fica "pendente" ou "enviando" para sempre, nem perde o erro).
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const jwt = require('jsonwebtoken');
+const request = require('supertest');
+const forge = require('node-forge');
+
+const { carregarAmbienteTeste } = require('../support/testEnvironment');
+const { recriarBancoTeste, conectarBancoTeste } = require('../support/testDatabase');
+
+carregarAmbienteTeste();
+process.env.NFSE_CRYPTO_KEY = process.env.NFSE_CRYPTO_KEY || 'chave_de_teste_bem_longa_32_caracteres_ou_mais';
+const { criarApp } = require('../../src/app');
+const { pool } = require('../../src/config/database');
+
+let app; let admin;
+const F = {};
+
+const token = (id, nivel, sessao) => jwt.sign({ id, nome: `Teste ${id}`, nivel, tipo: 'advogado', sessao }, process.env.JWT_SECRET, { expiresIn: '1h' });
+const api = (t = admin) => ({
+  get: p => request(app).get(p).set('Authorization', `Bearer ${t}`),
+  post: p => request(app).post(p).set('Authorization', `Bearer ${t}`),
+  put: p => request(app).put(p).set('Authorization', `Bearer ${t}`),
+});
+async function sql(q, params = []) {
+  const conn = await conectarBancoTeste();
+  try { return (await conn.execute(q, params))[0]; } finally { await conn.end(); }
+}
+const um = async (q, p) => (await sql(q, p))[0];
+
+function certificadoTesteBase64(senha = 'senha123') {
+  const keys = forge.pki.rsa.generateKeyPair(2048);
+  const cert = forge.pki.createCertificate();
+  cert.publicKey = keys.publicKey; cert.serialNumber = '01';
+  cert.validity.notBefore = new Date(); cert.validity.notAfter = new Date(Date.now() + 365 * 864e5);
+  const attrs = [{ name: 'commonName', value: 'ESCRITORIO TESTE:26307127000141' }];
+  cert.setSubject(attrs); cert.setIssuer(attrs);
+  cert.sign(keys.privateKey, forge.md.sha256.create());
+  const p12Asn1 = forge.pkcs12.toPkcs12Asn1(keys.privateKey, cert, senha);
+  return Buffer.from(forge.asn1.toDer(p12Asn1).getBytes(), 'binary').toString('base64');
+}
+
+async function novoAcordoPago({ valor = 1000 } = {}) {
+  const r = await api().post('/api/financeiro/processo/1/acordo').send({
+    tipo: 'avulso', descricao: 'Honorários combinados à parte', valor_total: valor, qtd_parcelas: 1, data_primeira: '2027-06-05',
+    parcelas: [{ numero: 1, vencimento: '2027-06-05', valor_bruto: valor, honor_tipo: 'percent', honor_percentual: 30, multa_percentual: 10 }],
+    beneficiario_cliente_tipo: 'fisica', beneficiario_cliente_id: F.clienteId, beneficiario_cliente_conta_id: F.contaClienteId,
+  });
+  assert.equal(r.status, 201, JSON.stringify(r.body));
+  const parcelaId = (await um('SELECT id FROM acordo_parcela WHERE acordo_id = ? ORDER BY numero LIMIT 1', [r.body.dados.id])).id;
+  const pago = await api().put(`/api/financeiro/parcela/${parcelaId}/pagar`)
+    .send({ recebido_em: '2027-06-06', recebimento_forma_id: F.formaAmbos, recebimento_conta_financeira_id: F.contaBanco, recebimento_identificacao: 'PIX-NF' });
+  assert.equal(pago.status, 200, JSON.stringify(pago.body));
+  return { acordoId: r.body.dados.id, parcelaId };
+}
+
+test.before(async () => {
+  await recriarBancoTeste();
+  F.banco = (await sql("INSERT INTO instituicao_financeira (nome, ativo) VALUES ('Banco de Teste', 1)")).insertId;
+  F.contaBanco = (await sql("INSERT INTO conta_financeira (instituicao_financeira_id, nome, tipo, ativo, principal) VALUES (?, 'Conta principal', 'bancaria', 1, 1)", [F.banco])).insertId;
+  F.formaAmbos = 1;
+  F.clienteId = (await sql("INSERT INTO pessoas_fisicas (nome, cpf) VALUES ('Cliente Beneficiário NF', '52998224725')")).insertId;
+  await sql("INSERT INTO tbltituloprocautor (proc_id, tipo_pessoa, pessoa_id) VALUES (1, 'fisica', ?)", [F.clienteId]);
+  app = criarApp();
+  admin = token(1, 1, 'sessao-admin');
+  const c1 = await api().post(`/api/financeiro/beneficiario/fisica/${F.clienteId}/conta`).send({ instituicao_financeira_id: F.banco, agencia: '0001', numero: '12345', digito: '6', principal: true });
+  F.contaClienteId = c1.body.dados.id;
+});
+test.after(async () => pool.end());
+
+test('situacao-ativa: começa desligada (sem configuração nenhuma)', async () => {
+  const r = await api().get('/api/financeiro/notas-fiscais/situacao-ativa');
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.dados.ativo, false);
+});
+
+test('configuração: não deixa ativar sem os dados fiscais obrigatórios nem sem certificado', async () => {
+  const semNada = await api().put('/api/configuracoes/integracoes/nfse').send({ ativo: true });
+  assert.equal(semNada.status, 400);
+  assert.match(semNada.body.mensagem, /dados fiscais obrigatórios/i);
+
+  const semCertificado = await api().put('/api/configuracoes/integracoes/nfse').send({
+    ativo: true, cnpj: '26307127000141', inscricaoMunicipal: '000000055797326',
+    codigoMunicipio: '3550308', codigoTributacaoNacional: '1714001',
+  });
+  assert.equal(semCertificado.status, 400);
+  assert.match(semCertificado.body.mensagem, /certificado/i);
+});
+
+test('configuração: certificado com senha errada é recusado; com senha certa, salva e nunca devolve o segredo', async () => {
+  const certificadoBase64 = certificadoTesteBase64('senha-certa');
+
+  const senhaErrada = await api().put('/api/configuracoes/integracoes/nfse').send({
+    ativo: false, certificadoBase64, certificadoSenha: 'senha-errada',
+  });
+  assert.equal(senhaErrada.status, 400);
+
+  const ok = await api().put('/api/configuracoes/integracoes/nfse').send({
+    ativo: true, cnpj: '26307127000141', inscricaoMunicipal: '000000055797326',
+    codigoMunicipio: '3550308', codigoTributacaoNacional: '1714001', codigoTributacaoMunicipal: '1714001001',
+    aliquotaSimplesModo: 'fixa', aliquotaSimplesValor: 8.79, retencaoIssModo: 'fixa', retencaoIssFixo: false,
+    certificadoBase64, certificadoSenha: 'senha-certa',
+  });
+  assert.equal(ok.status, 200, JSON.stringify(ok.body));
+
+  const busca = await api().get('/api/configuracoes/integracoes');
+  assert.equal(busca.status, 200);
+  const nfse = busca.body.dados.nfse;
+  assert.equal(nfse.ativo, true);
+  assert.equal(nfse.certificadoDefinido, true);
+  assert.ok(nfse.certificadoValidade);
+  assert.equal(nfse.certificadoCifrado, undefined);
+  assert.equal(nfse.certificadoSenhaCifrada, undefined);
+  assert.equal(nfse.certificadoSenha, undefined);
+});
+
+test('configuração: salvar outro campo sem reenviar o certificado NÃO apaga o certificado já salvo', async () => {
+  const antes = (await api().get('/api/configuracoes/integracoes')).body.dados.nfse;
+  assert.equal(antes.certificadoDefinido, true);
+
+  const r = await api().put('/api/configuracoes/integracoes/nfse').send({
+    ativo: true, cnpj: '26307127000141', inscricaoMunicipal: '000000055797326',
+    codigoMunicipio: '3550308', codigoTributacaoNacional: '1714001',
+    aliquotaSimplesModo: 'fixa', aliquotaSimplesValor: 9.00, retencaoIssModo: 'fixa', retencaoIssFixo: false,
+  });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+
+  const depois = (await api().get('/api/configuracoes/integracoes')).body.dados.nfse;
+  assert.equal(depois.certificadoDefinido, true);
+  assert.equal(depois.aliquotaSimplesValor, 9);
+});
+
+test('situacao-ativa: agora reflete ativada, com os modos de alíquota/retenção', async () => {
+  const r = await api().get('/api/financeiro/notas-fiscais/situacao-ativa');
+  assert.equal(r.body.dados.ativo, true);
+  assert.equal(r.body.dados.aliquotaSimplesModo, 'fixa');
+  assert.equal(r.body.dados.retencaoIssModo, 'fixa');
+});
+
+test('emitir: recusa parcela ainda não recebida', async () => {
+  const r = await api().post('/api/financeiro/processo/1/acordo').send({
+    tipo: 'avulso', descricao: 'X', valor_total: 500, qtd_parcelas: 1, data_primeira: '2027-07-05',
+    parcelas: [{ numero: 1, vencimento: '2027-07-05', valor_bruto: 500, honor_tipo: 'percent', honor_percentual: 30, multa_percentual: 10 }],
+    beneficiario_cliente_tipo: 'fisica', beneficiario_cliente_id: F.clienteId, beneficiario_cliente_conta_id: F.contaClienteId,
+  });
+  const parcelaId = (await um('SELECT id FROM acordo_parcela WHERE acordo_id = ? LIMIT 1', [r.body.dados.id])).id;
+
+  const emissao = await api().post('/api/financeiro/notas-fiscais').send({
+    origemTipo: 'parcela', origemId: parcelaId, valor: 150, descricao: 'Honorários',
+    tomadorTipo: 'fisica', tomadorPessoaId: F.clienteId,
+  });
+  assert.equal(emissao.status, 400);
+  assert.match(emissao.body.mensagem, /depois de receber/i);
+});
+
+test('emitir: parcela paga gera a nota (reserva o número de DPS) e nunca deixa "enviando" parado — termina emitida ou com erro registrado', async () => {
+  const { parcelaId } = await novoAcordoPago({ valor: 1000 });
+
+  const emissao = await api().post('/api/financeiro/notas-fiscais').send({
+    origemTipo: 'parcela', origemId: parcelaId, valor: 300, descricao: 'HONORÁRIOS ADVOCATÍCIOS NO IMPORTE DE 30% REFERENTE X NO PROCESSO Y',
+    tomadorTipo: 'fisica', tomadorPessoaId: F.clienteId,
+  });
+  assert.equal(emissao.status, 200, JSON.stringify(emissao.body));
+  assert.ok(['emitida', 'erro'].includes(emissao.body.dados.status), `status inesperado: ${emissao.body.dados.status}`);
+
+  const linha = await um('SELECT * FROM nota_fiscal WHERE origem_tipo = ? AND origem_id = ?', ['parcela', parcelaId]);
+  assert.ok(linha, 'a nota deveria ter sido gravada no banco');
+  assert.ok(['emitida', 'erro'].includes(linha.status));
+  assert.ok(linha.numero_dps > 0);
+  if (linha.status === 'erro') assert.ok(linha.mensagem_erro, 'erro sem mensagem gravada');
+});
+
+test('emitir: recusa criar uma segunda nota para a mesma parcela (evita duplicar/gastar número de DPS à toa)', async () => {
+  const { parcelaId } = await novoAcordoPago({ valor: 500 });
+  const primeira = await api().post('/api/financeiro/notas-fiscais').send({
+    origemTipo: 'parcela', origemId: parcelaId, valor: 150, descricao: 'Honorários',
+    tomadorTipo: 'fisica', tomadorPessoaId: F.clienteId,
+  });
+  assert.equal(primeira.status, 200, JSON.stringify(primeira.body));
+
+  const segunda = await api().post('/api/financeiro/notas-fiscais').send({
+    origemTipo: 'parcela', origemId: parcelaId, valor: 150, descricao: 'Honorários de novo',
+    tomadorTipo: 'fisica', tomadorPessoaId: F.clienteId,
+  });
+  assert.equal(segunda.status, 400);
+  assert.match(segunda.body.mensagem, /já existe uma nota fiscal/i);
+});
+
+test('listar e exportar: não quebram mesmo com notas em erro/emitida misturadas', async () => {
+  const lista = await api().get('/api/financeiro/notas-fiscais');
+  assert.equal(lista.status, 200, JSON.stringify(lista.body));
+  assert.ok(Array.isArray(lista.body.dados));
+
+  const excel = await api().get('/api/financeiro/notas-fiscais/exportar');
+  assert.equal(excel.status, 200);
+  assert.match(excel.headers['content-type'], /spreadsheetml/);
+});
+
+test('baixar XML: recusa quando a nota ainda não foi emitida de verdade', async () => {
+  const idQualquer = (await um("SELECT id FROM nota_fiscal WHERE status != 'emitida' LIMIT 1"))?.id;
+  if (!idQualquer) return; // ambiente conseguiu emitir todas de verdade — nada a conferir aqui
+  const r = await api().get(`/api/financeiro/notas-fiscais/${idQualquer}/xml`);
+  assert.equal(r.status, 400);
+});
+
+test('baixar XML / tentar novamente: 404 para id inexistente', async () => {
+  const r1 = await api().get('/api/financeiro/notas-fiscais/999999/xml');
+  assert.equal(r1.status, 404);
+  const r2 = await api().post('/api/financeiro/notas-fiscais/999999/tentar-novamente');
+  assert.equal(r2.status, 404);
+});

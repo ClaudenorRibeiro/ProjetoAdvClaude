@@ -1,0 +1,284 @@
+// ============================================================
+// NOTA FISCAL (NFS-e) — Sistema Nacional / "Emissor Nacional" do governo.
+//
+// ATENÇÃO — LIMITAÇÃO CONHECIDA E DECLARADA (regra nº 0 do CLAUDE.md: nunca
+// supor, sempre conferir): a estrutura exata do XML da DPS abaixo (nomes e
+// hierarquia das tags) foi montada com o melhor conhecimento disponível do
+// leiaute oficial "Anexo I" do governo e dos detalhes que o usuário confirmou
+// com screenshots reais (ver comentários pontuais). NÃO foi possível, nesta
+// sessão, buscar e conferir o XSD/manual oficial direto no gov.br nem em
+// espelhos de terceiros — a rede deste ambiente não alcança esses endereços.
+// Por isso, ESTE É O PONTO DE MAIOR RISCO de algo estar errado, e só um teste
+// real contra o ambiente de Homologação do governo (exige certificado e-CNPJ
+// real) confirma que o XML bate 100% com o que o governo espera. Antes de
+// qualquer emissão real, confirme o leiaute atual em:
+//   https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/
+// ============================================================
+
+const forge = require('node-forge');
+const { SignedXml } = require('xml-crypto');
+const zlib = require('zlib');
+const https = require('https');
+
+const BASE_HOMOLOGACAO = 'https://sefin.producaorestrita.nfse.gov.br/SefinNacional';
+const BASE_PRODUCAO    = 'https://sefin.nfse.gov.br/SefinNacional';
+
+// ------------------------------------------------------------
+// Extrai o certificado + chave privada de um arquivo .pfx (PKCS#12), e a
+// data de validade — usado tanto para validar o arquivo/senha na hora do
+// upload (Configurações) quanto para assinar a nota na hora de emitir.
+// Lança erro com mensagem amigável se o arquivo ou a senha estiverem errados.
+// ------------------------------------------------------------
+function extrairCertificado(pfxBuffer, senha) {
+  let p12Asn1;
+  try {
+    p12Asn1 = forge.asn1.fromDer(pfxBuffer.toString('binary'));
+  } catch {
+    throw new Error('Arquivo de certificado inválido — não parece ser um .pfx/.p12 válido.');
+  }
+  let p12;
+  try {
+    p12 = forge.pkcs12.pkcs12FromAsn1(p12Asn1, senha);
+  } catch {
+    throw new Error('Não foi possível abrir o certificado — senha incorreta ou arquivo corrompido.');
+  }
+
+  const bagsChave = p12.getBags({ bagType: forge.pki.oids.pkcs8ShroudedKeyBag });
+  const bagsCert  = p12.getBags({ bagType: forge.pki.oids.certBag });
+  const chaveBag  = (bagsChave[forge.pki.oids.pkcs8ShroudedKeyBag] || [])[0];
+  const certBag   = (bagsCert[forge.pki.oids.certBag] || [])[0];
+  if (!chaveBag || !certBag) {
+    throw new Error('O certificado não tem par de chave/certificado válido dentro do arquivo .pfx.');
+  }
+
+  const certPem = forge.pki.certificateToPem(certBag.cert);
+  const keyPem  = forge.pki.privateKeyToPem(chaveBag.key);
+  const validade = certBag.cert.validity.notAfter; // Date
+  const cnpjCertificado = extrairCnpjDoCertificado(certBag.cert);
+
+  return { certPem, keyPem, validade, cnpjCertificado };
+}
+
+// O e-CNPJ costuma trazer o CNPJ dentro do campo "Subject" (OID 2.16.76.1.3.3,
+// padrão ICP-Brasil) — tentamos extrair só para conferência/aviso; se não
+// achar, não bloqueia (nem todo certificado segue exatamente o mesmo padrão).
+function extrairCnpjDoCertificado(cert) {
+  try {
+    const attrs = cert.subject.attributes || [];
+    for (const a of attrs) {
+      const valor = String(a.value || '');
+      const digitos = valor.replace(/\D/g, '');
+      if (digitos.length >= 14) {
+        const m = digitos.match(/\d{14}/);
+        if (m) return m[0];
+      }
+    }
+  } catch { /* não bloqueia — é só informativo */ }
+  return null;
+}
+
+// ------------------------------------------------------------
+// Monta o XML da DPS (Declaração de Prestação de Serviços).
+// `dados` = { ambiente, cnpj, inscricaoMunicipal, codigoMunicipio,
+//   codigoTributacaoNacional, codigoTributacaoMunicipal, itemNbs,
+//   regimeTributario, serie, numeroDps, tomador: { tipo, documento, nome },
+//   valor, descricao, aliquotaSimples, retencaoIss }
+// ------------------------------------------------------------
+function montarXmlDps(dados) {
+  const agora = new Date();
+  // Margem de segurança de ~2h, subtraída do horário local, para absorver
+  // atraso de processamento do lado do governo (gotcha conhecido: dhEmi
+  // "no futuro" do ponto de vista do servidor deles gera erro de validação).
+  const comMargem = new Date(agora.getTime() - 2 * 60 * 60 * 1000);
+  const dhEmi = formatarDataHoraLocalSp(comMargem);
+  const dCompet = formatarDataLocalSp(comMargem);
+
+  const tipoInscricaoFederal = '2'; // CNPJ=2, CPF=1 (convenção confirmada do leiaute da NFS-e nacional)
+  const cnpjSoDigitos = String(dados.cnpj || '').replace(/\D/g, '').padStart(14, '0');
+  const codigoMunicipio = String(dados.codigoMunicipio || '').padStart(7, '0');
+  const serie = String(dados.serie || '1').padStart(5, '0');
+  const numeroDps = String(dados.numeroDps || '1').padStart(15, '0');
+  const idInfDps = `DPS${codigoMunicipio}${tipoInscricaoFederal}${cnpjSoDigitos}${serie}${numeroDps}`;
+
+  const tomadorTipoTag = dados.tomador?.tipo === 'juridica' ? 'CNPJ' : 'CPF';
+  const tomadorDocumento = String(dados.tomador?.documento || '').replace(/\D/g, '');
+
+  const retISSQN = dados.retencaoIss ? '1' : '2'; // 1=retido, 2=não retido
+  const regimeEspecialSn = '1'; // Simples Nacional (microempreendedor/ME/EPP)
+
+  const valor = Number(dados.valor || 0).toFixed(2);
+  const aliquota = Number(dados.aliquotaSimples || 0).toFixed(2);
+
+  // Escapa texto livre (descrição) para não quebrar o XML.
+  const descEsc = escaparXml(String(dados.descricao || ''));
+  const nomeTomadorEsc = escaparXml(String(dados.tomador?.nome || ''));
+
+  const itemNbsTag = dados.itemNbs ? `<cNBS>${escaparXml(dados.itemNbs)}</cNBS>` : '';
+
+  const xml =
+`<DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.00">` +
+`<infDPS Id="${idInfDps}">` +
+`<tpAmb>${dados.ambiente === 'producao' ? '1' : '2'}</tpAmb>` +
+`<dhEmi>${dhEmi}</dhEmi>` +
+`<verAplic>1.0.0</verAplic>` +
+`<serie>${serie}</serie>` +
+`<nDPS>${numeroDps}</nDPS>` +
+`<dCompet>${dCompet}</dCompet>` +
+`<tpEmit>1</tpEmit>` +
+`<cLocEmi>${codigoMunicipio}</cLocEmi>` +
+`<prest>` +
+  `<CNPJ>${cnpjSoDigitos}</CNPJ>` +
+  `<IM>${escaparXml(String(dados.inscricaoMunicipal || ''))}</IM>` +
+  `<regTrib>` +
+    `<opSimpNac>${regimeEspecialSn}</opSimpNac>` +
+    `<regEspTrib>0</regEspTrib>` +
+  `</regTrib>` +
+`</prest>` +
+`<toma>` +
+  `<${tomadorTipoTag}>${tomadorDocumento}</${tomadorTipoTag}>` +
+  `<xNome>${nomeTomadorEsc}</xNome>` +
+`</toma>` +
+`<serv>` +
+  `<cServ>` +
+    `<cTribNac>${escaparXml(String(dados.codigoTributacaoNacional || ''))}</cTribNac>` +
+    (dados.codigoTributacaoMunicipal ? `<cTribMun>${escaparXml(String(dados.codigoTributacaoMunicipal))}</cTribMun>` : '') +
+    itemNbsTag +
+    `<xDescServ>${descEsc}</xDescServ>` +
+  `</cServ>` +
+`</serv>` +
+`<valores>` +
+  `<vServPrest>` +
+    `<vServ>${valor}</vServ>` +
+  `</vServPrest>` +
+  `<trib>` +
+    `<tribMun>` +
+      `<tribISSQN>1</tribISSQN>` +
+      `<tpRetISSQN>${retISSQN}</tpRetISSQN>` +
+    `</tribMun>` +
+    `<totTrib>` +
+      `<vTotTrib>` +
+        `<pTotTribSN>${aliquota}</pTotTribSN>` +
+      `</vTotTrib>` +
+    `</totTrib>` +
+  `</trib>` +
+`</valores>` +
+`</infDPS>` +
+`</DPS>`;
+
+  return { xml, idInfDps };
+}
+
+function escaparXml(texto) {
+  return String(texto)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+}
+
+// Horário de Brasília/São Paulo (-03:00), sem depender do fuso do servidor —
+// mesma lógica de "hora de Brasília" já usada no resto do sistema
+// (backend/src/config/database.js).
+function formatarDataHoraLocalSp(data) {
+  const offsetMs = -3 * 60 * 60 * 1000;
+  // Cálculo direto em UTC + (-3h), evitando depender do fuso local do processo Node:
+  const utcMs = data.getTime() + data.getTimezoneOffset() * 60000;
+  const spMs = utcMs + offsetMs;
+  const sp = new Date(spMs);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${sp.getUTCFullYear()}-${pad(sp.getUTCMonth() + 1)}-${pad(sp.getUTCDate())}T${pad(sp.getUTCHours())}:${pad(sp.getUTCMinutes())}:${pad(sp.getUTCSeconds())}-03:00`;
+}
+function formatarDataLocalSp(data) {
+  return formatarDataHoraLocalSp(data).slice(0, 10);
+}
+
+// ------------------------------------------------------------
+// Assina o XML (XML-DSig, RSA-SHA256, canonicalização C14N), inserindo
+// <Signature> como IRMÃO de <infDPS> dentro de <DPS> (não aninhado dentro
+// de infDPS) — detalhe confirmado como necessário pelo relatório de
+// referência desta integração (erro comum ao seguir só a planilha oficial).
+// ------------------------------------------------------------
+function assinarXml(xml, certPem, keyPem, idInfDps) {
+  const sig = new SignedXml({
+    privateKey: keyPem,
+    publicCert: certPem,
+    canonicalizationAlgorithm: 'http://www.w3.org/TR/2001/REC-xml-c14n-20010315',
+    signatureAlgorithm: 'http://www.w3.org/2001/04/xmldsig-more#rsa-sha256',
+  });
+  sig.addReference({
+    xpath: `//*[@Id='${idInfDps}']`,
+    transforms: [
+      'http://www.w3.org/2000/09/xmldsig#enveloped-signature',
+      'http://www.w3.org/TR/2001/REC-xml-c14n-20010315',
+    ],
+    digestAlgorithm: 'http://www.w3.org/2001/04/xmlenc#sha256',
+  });
+  sig.computeSignature(xml, {
+    location: { reference: "//*[local-name(.)='infDPS']", action: 'after' },
+  });
+  return sig.getSignedXml();
+}
+
+// Compacta (gzip) e converte para base64 — formato exigido pelo governo
+// no corpo da chamada (`dpsXmlGZipB64`).
+function compactarBase64(xmlAssinado) {
+  return zlib.gzipSync(Buffer.from(xmlAssinado, 'utf8')).toString('base64');
+}
+
+// ------------------------------------------------------------
+// Envia a DPS já assinada/compactada para o Emissor Nacional, autenticando
+// com o certificado (mTLS). `ambiente` escolhe a URL base (Homologação por
+// padrão — nunca é possível emitir em Produção sem o admin ter trocado
+// explicitamente em Configurações).
+// ------------------------------------------------------------
+async function enviarNfse({ ambiente, certPem, keyPem, dpsXmlGZipB64 }) {
+  const base = ambiente === 'producao' ? BASE_PRODUCAO : BASE_HOMOLOGACAO;
+  const corpo = JSON.stringify({ dpsXmlGZipB64 });
+
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      `${base}/nfse`,
+      {
+        method: 'POST',
+        cert: certPem,
+        key: keyPem,
+        headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(corpo) },
+        timeout: 30000,
+      },
+      (res) => {
+        let dadosResposta = '';
+        res.on('data', (c) => { dadosResposta += c; });
+        res.on('end', () => {
+          let json = null;
+          try { json = JSON.parse(dadosResposta); } catch { /* resposta não-JSON tratada abaixo */ }
+          resolve({ statusCode: res.statusCode, corpo: json || dadosResposta });
+        });
+      }
+    );
+    req.on('timeout', () => { req.destroy(new Error('Tempo esgotado ao falar com o Emissor Nacional (NFS-e).')); });
+    req.on('error', reject);
+    req.write(corpo);
+    req.end();
+  });
+}
+
+// Classifica o erro: 'temporario' (rede/governo fora do ar — fila tenta de
+// novo sozinha) ou 'definitivo' (dado errado/rejeição de validação — para e
+// avisa, sem insistir sozinho). Nunca deixa um erro sem categoria: na dúvida,
+// trata como definitivo (mais seguro não insistir sozinho do que gastar
+// números de DPS à toa).
+function classificarErro(erro) {
+  const codigosTemporarios = ['ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN'];
+  if (erro && codigosTemporarios.includes(erro.code)) return 'temporario';
+  if (erro && /tempo esgotado/i.test(String(erro.message || ''))) return 'temporario';
+  if (erro && erro.statusCode >= 500) return 'temporario';
+  return 'definitivo';
+}
+
+module.exports = {
+  extrairCertificado,
+  montarXmlDps,
+  assinarXml,
+  compactarBase64,
+  enviarNfse,
+  classificarErro,
+  formatarDataHoraLocalSp,
+};

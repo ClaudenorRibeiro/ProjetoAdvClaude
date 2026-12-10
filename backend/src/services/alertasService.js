@@ -6,7 +6,7 @@
 const cron = require('node-cron');
 const { pool } = require('../config/database');
 const { emailPrazosPendentes, emailPrazosAtrasados, emailPrazosFazendo, escaparHtml } = require('./notificacaoService');
-const { enviarEmail } = require('../utils/email');
+const { enviarEmail, enviarEmailColetivo } = require('../utils/email');
 const { liberarFazendoExpirados } = require('../controllers/prazosController');
 const { hojeBrasilia } = require('../utils/helpers');
 const { gerarAvisos } = require('../avisos');
@@ -53,6 +53,18 @@ async function iniciarAlertas() {
   cron.schedule('15 8 * * *', async () => {
     console.log('⏰ Cron: verificando avisos de pendências de documentos...');
     await verificarAvisosPendenciaDocumento();
+  }, OPCOES_CRON);
+
+  // Nota Fiscal (NFS-e): avisa quando o certificado está perto de vencer (todo dia às 8h20)
+  cron.schedule('20 8 * * *', async () => {
+    console.log('⏰ Cron: verificando vencimento do certificado da Nota Fiscal...');
+    await verificarVencimentoCertificadoNfse();
+  }, OPCOES_CRON);
+
+  // Nota Fiscal (NFS-e): tenta de novo, sozinha, notas com erro temporário (rede/governo fora
+  // do ar) cujo horário de nova tentativa já chegou — a cada 5 minutos.
+  cron.schedule('*/5 * * * *', async () => {
+    await retentarNotasFiscaisPendentes();
   }, OPCOES_CRON);
 
   // Limpeza diária: remove tokens de redefinição de senha já usados ou expirados (3h)
@@ -401,4 +413,58 @@ async function verificarAvisosPendenciaDocumento() {
   }
 }
 
-module.exports = { iniciarAlertas, reagendarCronPrazos, executarAlertasPrazos, verificarAvisosIdade, verificarAvisosPendenciaDocumento };
+// ── Nota Fiscal (NFS-e) ───────────────────────────────────────────────────
+
+// Avisa o(s) admin(is) quando o certificado digital configurado está perto de
+// vencer — reaproveita a mesma lista de e-mails dos outros alertas
+// (`configuracoes_escritorio.alerta_emails`). Não bloqueia nada: é só aviso.
+async function verificarVencimentoCertificadoNfse() {
+  try {
+    const [cfgRows] = await pool.execute(
+      `SELECT configuracoes FROM configuracoes_integracoes WHERE modulo = 'nfse' LIMIT 1`
+    );
+    if (!cfgRows.length || !cfgRows[0].configuracoes) return;
+    const cfg = typeof cfgRows[0].configuracoes === 'string' ? JSON.parse(cfgRows[0].configuracoes) : cfgRows[0].configuracoes;
+    if (!cfg.certificadoValidade) return;
+
+    const dias = Math.ceil((new Date(cfg.certificadoValidade) - new Date(hojeBrasilia())) / 86400000);
+    const limite = Number(cfg.diasAlertaCertificado) || 30;
+    if (dias > limite) return; // ainda não entrou na janela de aviso
+
+    const [config] = await pool.execute('SELECT alerta_emails, nome FROM configuracoes_escritorio LIMIT 1');
+    if (!config.length || !config[0].alerta_emails) return;
+    const destinatarios = config[0].alerta_emails.split(',').map(e => e.trim()).filter(Boolean);
+    if (!destinatarios.length) return;
+
+    const situacao = dias < 0 ? `venceu há ${Math.abs(dias)} dia(s)` : `vence em ${dias} dia(s)`;
+    const html = `<p>O certificado digital usado para emitir Nota Fiscal (NFS-e) do escritório <strong>${escaparHtml(config[0].nome || '')}</strong> ${situacao} (${escaparHtml(cfg.certificadoValidade)}).</p>` +
+      `<p>Envie o novo certificado em <strong>Configurações → Nota Fiscal</strong> assim que possível, para não parar as emissões.</p>`;
+    const enviados = await enviarEmailColetivo({ destinatarios, assunto: 'Certificado da Nota Fiscal (NFS-e) vencendo', html });
+    if (enviados) console.log(`🔔 Aviso de vencimento do certificado NFS-e enviado (${situacao}).`);
+  } catch (err) {
+    console.error('Erro ao verificar vencimento do certificado da Nota Fiscal:', err.message);
+  }
+}
+
+// Retenta, sozinha, as notas fiscais com erro TEMPORÁRIO cujo horário de nova
+// tentativa já chegou. Erros DEFINITIVOS (dado errado) nunca entram aqui —
+// ficam esperando "Tentar novamente" manual (proxima_tentativa_em fica NULL).
+async function retentarNotasFiscaisPendentes() {
+  try {
+    const [pendentes] = await pool.execute(
+      `SELECT id FROM nota_fiscal WHERE status = 'erro' AND proxima_tentativa_em IS NOT NULL AND proxima_tentativa_em <= NOW()`
+    );
+    if (!pendentes.length) return;
+    const { tentarEmitir } = require('../controllers/notaFiscalController');
+    for (const p of pendentes) {
+      await tentarEmitir(p.id);
+    }
+  } catch (err) {
+    console.error('Erro ao retentar notas fiscais pendentes:', err.message);
+  }
+}
+
+module.exports = {
+  iniciarAlertas, reagendarCronPrazos, executarAlertasPrazos, verificarAvisosIdade, verificarAvisosPendenciaDocumento,
+  verificarVencimentoCertificadoNfse, retentarNotasFiscaisPendentes,
+};
