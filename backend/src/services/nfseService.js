@@ -133,6 +133,7 @@ function montarXmlDps(dados) {
   const itemNbsTag = dados.itemNbs ? `<cNBS>${escaparXml(dados.itemNbs)}</cNBS>` : '';
 
   const xml =
+`<?xml version="1.0" encoding="UTF-8"?>` +
 `<DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.00">` +
 `<infDPS Id="${idInfDps}">` +
 `<tpAmb>${dados.ambiente === 'producao' ? '1' : '2'}</tpAmb>` +

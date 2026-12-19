@@ -54,6 +54,7 @@ test('montarXmlDps: monta o Id da DPS com município + tipo de inscrição + CNP
     valor: 2500, descricao: 'HONORARIOS ADVOCATICIOS', aliquotaSimples: 8.79, retencaoIss: false,
   });
   assert.equal(idInfDps, 'DPS355030822630712700014100001000000000000042');
+  assert.match(xml, /^<\?xml version="1\.0" encoding="UTF-8"\?>/); // governo recusa sem isso (erro real E1229, 19/12/2026)
   assert.match(xml, /<DPS xmlns="http:\/\/www\.sped\.fazenda\.gov\.br\/nfse" versao="1\.00">/);
   assert.match(xml, new RegExp(`Id="${idInfDps}"`));
   assert.match(xml, /<tpAmb>2<\/tpAmb>/); // homologação = 2
@@ -107,6 +108,7 @@ test('assinarXml: produz uma assinatura válida, com <Signature> IRMÃO de <infD
   });
   const assinado = nfseService.assinarXml(xml, certPem, keyPem, idInfDps);
 
+  assert.match(assinado, /^<\?xml version="1\.0" encoding="UTF-8"\?>/); // a declaração sobrevive à assinatura
   assert.match(assinado, /<\/infDPS>\s*<Signature/); // Signature logo após infDPS fechar, dentro de DPS
 
   const doc = new DOMParser().parseFromString(assinado, 'text/xml');
