@@ -115,6 +115,14 @@ function extrairCnpjDoCertificado(cert) {
   return null;
 }
 
+// Tira tudo que não é dígito — usado nos códigos numéricos que o usuário pode
+// ter digitado/colado com pontuação (ex.: "17.14.01", "1.1301.20.00"), já que
+// o governo recusa esses campos com qualquer caractere que não seja número
+// (erro real E1235/TSCodTribNac e TSCodNBS, 19/12/2026).
+function soDigitos(valor) {
+  return String(valor || '').replace(/\D/g, '');
+}
+
 // ------------------------------------------------------------
 // Monta o XML da DPS (Declaração de Prestação de Serviços).
 // `dados` = { ambiente, cnpj, inscricaoMunicipal, codigoMunicipio,
@@ -158,7 +166,7 @@ function montarXmlDps(dados) {
   const descEsc = escaparXml(String(dados.descricao || ''));
   const nomeTomadorEsc = escaparXml(String(dados.tomador?.nome || ''));
 
-  const itemNbsTag = dados.itemNbs ? `<cNBS>${escaparXml(dados.itemNbs)}</cNBS>` : '';
+  const itemNbsTag = dados.itemNbs ? `<cNBS>${soDigitos(dados.itemNbs)}</cNBS>` : '';
 
   const xml =
 `<?xml version="1.0" encoding="UTF-8"?>` +
@@ -191,8 +199,8 @@ function montarXmlDps(dados) {
     `<cLocPrestacao>${codigoMunicipio}</cLocPrestacao>` +
   `</locPrest>` +
   `<cServ>` +
-    `<cTribNac>${escaparXml(String(dados.codigoTributacaoNacional || ''))}</cTribNac>` +
-    (dados.codigoTributacaoMunicipal ? `<cTribMun>${escaparXml(String(dados.codigoTributacaoMunicipal))}</cTribMun>` : '') +
+    `<cTribNac>${soDigitos(dados.codigoTributacaoNacional)}</cTribNac>` +
+    (dados.codigoTributacaoMunicipal ? `<cTribMun>${soDigitos(dados.codigoTributacaoMunicipal)}</cTribMun>` : '') +
     itemNbsTag +
     `<xDescServ>${descEsc}</xDescServ>` +
   `</cServ>` +

@@ -79,6 +79,19 @@ test('montarXmlDps: monta o Id da DPS com município + tipo de inscrição + CNP
   assert.match(xml, /<serv><locPrest><cLocPrestacao>3550308<\/cLocPrestacao><\/locPrest><cServ>/);
 });
 
+test('montarXmlDps: tira pontos de cTribNac/cTribMun/cNBS — governo recusa qualquer coisa que não seja número (erro real E1235/TSCodTribNac e TSCodNBS, 19/12/2026)', () => {
+  const { xml } = nfseService.montarXmlDps({
+    ambiente: 'homologacao', cnpj: '26307127000141', codigoMunicipio: '3550308',
+    codigoTributacaoNacional: '17.14.01', codigoTributacaoMunicipal: '001', itemNbs: '1.1301.20.00',
+    serie: '1', numeroDps: '1',
+    tomador: { tipo: 'fisica', documento: '12345678909', nome: 'Fulano' },
+    valor: 100, descricao: 'teste',
+  });
+  assert.match(xml, /<cTribNac>171401<\/cTribNac>/);
+  assert.match(xml, /<cTribMun>001<\/cTribMun>/);
+  assert.match(xml, /<cNBS>113012000<\/cNBS>/);
+});
+
 test('montarXmlDps: pTotTribSN fica direto dentro de <totTrib>, sem <vTotTrib> (regra oficial E0712 do governo, ME/EPP Simples Nacional)', () => {
   const { xml } = nfseService.montarXmlDps({
     ambiente: 'homologacao', cnpj: '26307127000141', codigoMunicipio: '3550308',
