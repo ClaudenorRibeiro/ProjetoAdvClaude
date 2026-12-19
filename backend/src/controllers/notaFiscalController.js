@@ -35,7 +35,7 @@ const campoNomePessoa  = (tipo) => tipo === 'juridica' ? 'razao_social'     : 'n
 async function carregarConfiguracaoNfse(conn, paraTravar) {
   const executor = conn || pool;
   const [rows] = await executor.execute(
-    `SELECT ativo, configuracoes FROM configuracoes_integracoes WHERE modulo = 'nfse'${paraTravar ? ' FOR UPDATE' : ''} LIMIT 1`
+    `SELECT ativo, configuracoes FROM configuracoes_integracoes WHERE modulo = 'nfse' LIMIT 1${paraTravar ? ' FOR UPDATE' : ''}`
   );
   if (!rows.length) return { ativo: false };
   const cfg = rows[0].configuracoes
