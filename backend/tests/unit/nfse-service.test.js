@@ -66,6 +66,17 @@ test('montarXmlDps: monta o Id da DPS com município + tipo de inscrição + CNP
   // com zero à esquerda: erro real E1235/TSNumDPS, 19/12/2026).
   assert.match(xml, /<serie>1<\/serie>/);
   assert.match(xml, /<nDPS>42<\/nDPS>/);
+  // <finNFSe> é obrigatório (OCOR "1-1") e precisa vir entre <tpEmit> e
+  // <cLocEmi>, nessa ordem exata — faltava inteiro, governo recusou (erro
+  // real E1235, 19/12/2026: "invalid child element 'cLocEmi'... expected
+  // cMotivoEmisTI, finNFSe"). 0 = NFS-e regular (nosso caso).
+  assert.match(xml, /<tpEmit>1<\/tpEmit><finNFSe>0<\/finNFSe><cLocEmi>/);
+  // <indDest> (obrigatório, direto em infDPS, logo após </toma>) e <locPrest>
+  // (obrigatório, dentro de <serv>, antes de <cServ>) — achados ao conferir a
+  // estrutura inteira contra a planilha oficial depois dos erros reais acima
+  // (19/12/2026), antes do governo reclamar deles também.
+  assert.match(xml, /<\/toma><indDest>0<\/indDest><serv>/);
+  assert.match(xml, /<serv><locPrest><cLocPrestacao>3550308<\/cLocPrestacao><\/locPrest><cServ>/);
 });
 
 test('montarXmlDps: pTotTribSN fica direto dentro de <totTrib>, sem <vTotTrib> (regra oficial E0712 do governo, ME/EPP Simples Nacional)', () => {

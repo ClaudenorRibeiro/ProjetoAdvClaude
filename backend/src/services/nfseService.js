@@ -15,11 +15,32 @@
 //   (esse é só para quem NÃO é Simples Nacional). Um erro de aninhamento
 //   (`pTotTribSN` preso dentro de `<vTotTrib>`) foi encontrado e corrigido
 //   nesta data a partir dessa conferência.
-// Ainda NÃO conferido contra a planilha oficial: o restante do XML (grupos
-// `prest`, `toma`, `serv`, assinatura, etc.) — foi montado com o melhor
-// conhecimento disponível e só um teste real em Homologação (certificado
-// e-CNPJ real) confirma 100%. Antes de emissão real, reconfirme o leiaute
-// atual em: https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/
+// ATUALIZAÇÃO 2 (19/12/2026) — 1ª emissão real de teste em Homologação, com o
+// certificado e-CNPJ do Antônio. O governo recusou várias vezes seguidas,
+// cada vez com um erro real e específico, todos corrigidos nesta data:
+// - E1229 "Xml não está utilizando codificação UTF-8" → faltava a declaração
+//   `<?xml version="1.0" encoding="UTF-8"?>` no início (confirmado: sobrevive
+//   à assinatura, `xml-crypto` reconstrói o doc mas preserva a declaração).
+// - E1235 em `versao` (TVerNFSe) → o XML declarava `versao="1.00"` (leiaute
+//   antigo); corrigido para `"1.02"`, a versão da planilha oficial usada aqui.
+// - E1235 em `nDPS` (TSNumDPS) → `<serie>`/`<nDPS>` são campos NUMÉRICOS de
+//   verdade (TIPO "N" no leiaute) e não aceitam zero à esquerda — só o `Id` da
+//   DPS precisa da versão de largura fixa. Corrigido (duas variáveis: uma fixa
+//   só para o `Id`, uma numérica pura para as tags).
+// - E1235 em `cLocEmi` (ordem/schema) → faltava a tag obrigatória `<finNFSe>`
+//   inteira, entre `<tpEmit>` e `<cLocEmi>`. Corrigido.
+// Depois disso, foi conferida a estrutura INTEIRA de `infDPS` (não só os
+// pontos que já tinham dado erro) contra a planilha oficial, e foram achadas
+// (antes do governo reclamar) mais 2 tags obrigatórias faltando por inteiro:
+// `<indDest>` (logo após `</toma>`) e `<locPrest>` (dentro de `<serv>`, antes
+// de `<cServ>`) — ambas já corrigidas e travadas em teste.
+// Com essas correções, a estrutura de `infDPS` (ordem e presença de todo
+// campo obrigatório) está conferida, campo a campo, contra a planilha oficial
+// — porém SEM GARANTIA ainda de que o governo aceita a nota de ponta a ponta:
+// só a próxima tentativa real confirma (grupos `prest`/`toma`/`serv` têm
+// muitos campos OPCIONAIS que não enviamos — todos conferidos como realmente
+// opcionais na planilha, mas o teor exato de cada valor enviado, ex.: CST do
+// ISSQN, ainda não passou por validação real completa).
 // ============================================================
 
 const forge = require('node-forge');
@@ -150,6 +171,7 @@ function montarXmlDps(dados) {
 `<nDPS>${numeroDps}</nDPS>` +
 `<dCompet>${dCompet}</dCompet>` +
 `<tpEmit>1</tpEmit>` +
+`<finNFSe>0</finNFSe>` +
 `<cLocEmi>${codigoMunicipio}</cLocEmi>` +
 `<prest>` +
   `<CNPJ>${cnpjSoDigitos}</CNPJ>` +
@@ -163,7 +185,11 @@ function montarXmlDps(dados) {
   `<${tomadorTipoTag}>${tomadorDocumento}</${tomadorTipoTag}>` +
   `<xNome>${nomeTomadorEsc}</xNome>` +
 `</toma>` +
+`<indDest>0</indDest>` +
 `<serv>` +
+  `<locPrest>` +
+    `<cLocPrestacao>${codigoMunicipio}</cLocPrestacao>` +
+  `</locPrest>` +
   `<cServ>` +
     `<cTribNac>${escaparXml(String(dados.codigoTributacaoNacional || ''))}</cTribNac>` +
     (dados.codigoTributacaoMunicipal ? `<cTribMun>${escaparXml(String(dados.codigoTributacaoMunicipal))}</cTribMun>` : '') +
