@@ -156,7 +156,12 @@ function montarXmlDps(dados) {
   const tomadorTipoTag = dados.tomador?.tipo === 'juridica' ? 'CNPJ' : 'CPF';
   const tomadorDocumento = String(dados.tomador?.documento || '').replace(/\D/g, '');
 
-  const retISSQN = dados.retencaoIss ? '1' : '2'; // 1=retido, 2=não retido
+  // Domínio oficial do leiaute (tpRetISSQN): 1=Não Retido, 2=Retido pelo
+  // tomador, 3=Retido pelo Intermediário. Estava invertido (1=retido,
+  // 2=não retido) — como configuramos "Não Retido" fixo, o governo recebia
+  // "2" (Retido) e exigia endereço do tomador por causa disso (erro real
+  // E0237, 19/12/2026).
+  const retISSQN = dados.retencaoIss ? '2' : '1';
   // Situação perante o Simples Nacional (domínio oficial do leiaute):
   // 1=Não Optante; 2=Optante MEI; 3=Optante ME/EPP (nosso caso — confirmado
   // no PDF de uma nota real já emitida: "Optante - Microempresa ou Empresa

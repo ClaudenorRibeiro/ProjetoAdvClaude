@@ -107,6 +107,17 @@ test('montarXmlDps: opSimpNac=3 (Optante ME/EPP) — "1" (Não Optante) estava e
   assert.match(xml, /<opSimpNac>3<\/opSimpNac><regApTribSN>1<\/regApTribSN><regEspTrib>/);
 });
 
+test('montarXmlDps: tpRetISSQN — 1=Não Retido, 2=Retido (estava invertido: governo recusava achando que era retido quando configuramos "não retido", erro real E0237, 19/12/2026)', () => {
+  const base = {
+    ambiente: 'homologacao', cnpj: '26307127000141', codigoMunicipio: '3550308',
+    codigoTributacaoNacional: '1714001', serie: '1', numeroDps: '1',
+    tomador: { tipo: 'fisica', documento: '12345678909', nome: 'Fulano' },
+    valor: 100, descricao: 'teste',
+  };
+  assert.match(nfseService.montarXmlDps({ ...base, retencaoIss: false }).xml, /<tpRetISSQN>1<\/tpRetISSQN>/);
+  assert.match(nfseService.montarXmlDps({ ...base, retencaoIss: true }).xml, /<tpRetISSQN>2<\/tpRetISSQN>/);
+});
+
 test('montarXmlDps: pTotTribSN fica direto dentro de <totTrib>, sem <vTotTrib> (regra oficial E0712 do governo, ME/EPP Simples Nacional)', () => {
   const { xml } = nfseService.montarXmlDps({
     ambiente: 'homologacao', cnpj: '26307127000141', codigoMunicipio: '3550308',
