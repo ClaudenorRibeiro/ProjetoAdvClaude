@@ -30,6 +30,16 @@ const https = require('https');
 const BASE_HOMOLOGACAO = 'https://sefin.producaorestrita.nfse.gov.br/SefinNacional';
 const BASE_PRODUCAO    = 'https://sefin.nfse.gov.br/SefinNacional';
 
+// ADN (Ambiente de Dados Nacional) — sistema separado do SEFIN, usado aqui só
+// para baixar o PDF (DANFSe) de uma nota já emitida (GET /danfse/{chaveAcesso}),
+// confirmado no manual oficial "Guia para utilização das API's do ADN" v2.1
+// (23/11/2026), que o usuário baixou e enviou nesta conversa. A base de
+// Homologação está confirmada nesse manual; a de Produção NÃO veio explícita
+// no texto — foi inferida pelo mesmo padrão do SEFIN (sefin.producaorestrita→
+// sefin). Confirme antes de usar em produção.
+const BASE_ADN_HOMOLOGACAO = 'https://adn.producaorestrita.nfse.gov.br';
+const BASE_ADN_PRODUCAO    = 'https://adn.nfse.gov.br'; // inferido, não visto explicitamente no manual
+
 // ------------------------------------------------------------
 // Extrai o certificado + chave privada de um arquivo .pfx (PKCS#12), e a
 // data de validade — usado tanto para validar o arquivo/senha na hora do
@@ -265,6 +275,28 @@ async function enviarNfse({ ambiente, certPem, keyPem, dpsXmlGZipB64 }) {
   });
 }
 
+// Baixa o PDF (DANFSe) já pronto de uma nota já emitida, via ADN do governo
+// (GET /danfse/{chaveAcesso}, confirmado no manual oficial — ver comentário
+// de BASE_ADN_* acima). Usa o mesmo certificado/mTLS já usado para emitir.
+async function baixarDanfse({ ambiente, certPem, keyPem, chaveAcesso }) {
+  const base = ambiente === 'producao' ? BASE_ADN_PRODUCAO : BASE_ADN_HOMOLOGACAO;
+
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      `${base}/danfse/${encodeURIComponent(chaveAcesso)}`,
+      { method: 'GET', cert: certPem, key: keyPem, timeout: 30000 },
+      (res) => {
+        const pedacos = [];
+        res.on('data', (c) => pedacos.push(c));
+        res.on('end', () => resolve({ statusCode: res.statusCode, corpo: Buffer.concat(pedacos) }));
+      }
+    );
+    req.on('timeout', () => { req.destroy(new Error('Tempo esgotado ao buscar o PDF (DANFSe) no ADN.')); });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
 // Classifica o erro: 'temporario' (rede/governo fora do ar — fila tenta de
 // novo sozinha) ou 'definitivo' (dado errado/rejeição de validação — para e
 // avisa, sem insistir sozinho). Nunca deixa um erro sem categoria: na dúvida,
@@ -284,6 +316,7 @@ module.exports = {
   assinarXml,
   compactarBase64,
   enviarNfse,
+  baixarDanfse,
   classificarErro,
   formatarDataHoraLocalSp,
 };

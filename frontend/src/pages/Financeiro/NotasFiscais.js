@@ -1,7 +1,7 @@
 // ============================================================
 // ABA "NOTAS FISCAIS" DO FINANCEIRO — lista as notas (NFS-e) emitidas/em
-// tentativa, com filtro de período, exportação em Excel e download do XML de
-// uma nota já emitida. Só aparece se a Nota Fiscal estiver ativada em
+// tentativa, com filtro de período, exportação em Excel e download do XML/PDF
+// de uma nota já emitida. Só aparece se a Nota Fiscal estiver ativada em
 // Configurações (ver Financeiro.js) — aqui não precisa checar de novo.
 // ============================================================
 
@@ -53,6 +53,16 @@ export default function NotasFiscais() {
       link.href = url; link.download = `nfse-${nota.numero_nfse || nota.id}.xml`; link.click();
       URL.revokeObjectURL(url);
     } catch { toast.error('Erro ao baixar o XML'); }
+  }
+
+  async function baixarPdf(nota) {
+    try {
+      const resp = await financeiroAPI.nfseBaixarPdf(nota.id);
+      const url = URL.createObjectURL(new Blob([resp.data], { type: 'application/pdf' }));
+      const link = document.createElement('a');
+      link.href = url; link.download = `nfse-${nota.numero_nfse || nota.id}.pdf`; link.click();
+      URL.revokeObjectURL(url);
+    } catch { toast.error('Erro ao baixar o PDF'); }
   }
 
   async function exportar() {
@@ -121,6 +131,7 @@ export default function NotasFiscais() {
                 <td>
                   <MenuAcoes itens={[
                     { label: 'Baixar XML', icone: '📄', oculto: n.status !== 'emitida', onClick: () => baixarXml(n) },
+                    { label: 'Baixar PDF', icone: '🧾', oculto: n.status !== 'emitida', onClick: () => baixarPdf(n) },
                     { label: 'Tentar novamente', icone: '🔁', oculto: n.status !== 'erro', onClick: () => tentarNovamente(n) },
                   ]} />
                 </td>

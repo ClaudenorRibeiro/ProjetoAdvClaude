@@ -353,6 +353,7 @@ router.get('/financeiro/notas-fiscais/exportar',           autenticar, verificar
 router.get('/financeiro/notas-fiscais',                    autenticar, verificarPermissao('notas_fiscais','visualizar'), notaFiscalCtrl.listar);
 router.post('/financeiro/notas-fiscais',                   autenticar, verificarPermissao('notas_fiscais','cadastrar'), notaFiscalCtrl.emitir);
 router.get('/financeiro/notas-fiscais/:id/xml',            autenticar, verificarPermissao('notas_fiscais','visualizar'), notaFiscalCtrl.baixarXml);
+router.get('/financeiro/notas-fiscais/:id/pdf',            autenticar, verificarPermissao('notas_fiscais','visualizar'), notaFiscalCtrl.baixarPdf);
 router.post('/financeiro/notas-fiscais/:id/tentar-novamente', autenticar, verificarPermissao('notas_fiscais','cadastrar'), notaFiscalCtrl.tentarNovamente);
 
 // Formas de pagamento — cadastro no menu Controle (admin); a lista também alimenta o select do recebimento.

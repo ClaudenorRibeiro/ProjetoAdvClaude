@@ -1,14 +1,17 @@
 // ============================================================
 // NOTA FISCAL (NFS-e) — emissão a partir de uma parcela/multa recebida,
-// listagem, exportação em Excel e download do XML de uma nota.
+// listagem, exportação em Excel, e download do XML e do PDF (DANFSe) de uma
+// nota.
 //
 // A feature inteira só funciona se o escritório tiver configurado e ATIVADO
 // a Nota Fiscal em Configurações (tabela `configuracoes_integracoes`, módulo
 // 'nfse') — ver configuracaoController.js (buscarIntegracoes/salvarIntegracao).
 //
-// Ver o topo de `services/nfseService.js`: a estrutura exata do XML da DPS
-// não pôde ser conferida contra a documentação oficial nesta sessão (rede
-// restrita) — maior ponto de risco, só confirmado com certificado real.
+// Ver o topo de `services/nfseService.js`: a estrutura do XML da DPS foi
+// parcialmente conferida contra a documentação oficial (19/12/2026) — ainda
+// assim, só um teste real em Homologação (certificado e-CNPJ real) confirma
+// tudo. O download do PDF usa o ADN do governo (confirmado no manual oficial,
+// mas a URL de Produção foi inferida — ver comentário em nfseService.js).
 // ============================================================
 
 const { pool } = require('../config/database');
@@ -331,6 +334,37 @@ async function baixarXml(req, res) {
   }
 }
 
+// GET /api/financeiro/notas-fiscais/:id/pdf — baixa o PDF (DANFSe) de uma
+// nota já emitida, pedindo na hora ao ADN do governo (não fica guardado no
+// banco, diferente do XML — é buscado sob demanda a cada download).
+async function baixarPdf(req, res) {
+  try {
+    const { id } = req.params;
+    const [rows] = await pool.execute('SELECT numero_nfse, chave_acesso, ambiente, status FROM nota_fiscal WHERE id = ?', [id]);
+    if (!rows.length) return naoEncontrado(res, 'Nota não encontrada.');
+    if (rows[0].status !== 'emitida' || !rows[0].chave_acesso) {
+      return erro(res, 'Esta nota ainda não foi emitida — não há PDF para baixar.');
+    }
+
+    const cfg = await carregarConfiguracaoNfse();
+    const certificado = certificadoDecifrado(cfg);
+    if (!certificado) return erro(res, 'Certificado digital não configurado.');
+    const { certPem, keyPem } = nfseService.extrairCertificado(Buffer.from(certificado.base64, 'base64'), certificado.senha);
+
+    const resposta = await nfseService.baixarDanfse({
+      ambiente: rows[0].ambiente, certPem, keyPem, chaveAcesso: rows[0].chave_acesso,
+    });
+    if (resposta.statusCode < 200 || resposta.statusCode >= 300) {
+      return erro(res, `O governo não devolveu o PDF desta nota (HTTP ${resposta.statusCode}).`);
+    }
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="nfse-${rows[0].numero_nfse || id}.pdf"`);
+    return res.send(resposta.corpo);
+  } catch (err) {
+    return erroInterno(res, err);
+  }
+}
+
 // GET /api/financeiro/notas-fiscais/exportar?de=&ate=
 async function exportarExcel(req, res) {
   try {
@@ -380,5 +414,6 @@ module.exports = {
   situacao, emitir, tentarEmitir, listar, exportarExcel,
   tentarNovamente: comIdNumerico(tentarNovamente, 'Nota fiscal não encontrada'),
   baixarXml: comIdNumerico(baixarXml, 'Nota fiscal não encontrada'),
+  baixarPdf: comIdNumerico(baixarPdf, 'Nota fiscal não encontrada'),
   carregarConfiguracaoNfse, certificadoDecifrado,
 };

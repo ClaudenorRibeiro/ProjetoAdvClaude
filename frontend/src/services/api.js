@@ -403,6 +403,7 @@ export const financeiroAPI = {
   nfseEmitir:         (dados) => api.post('/financeiro/notas-fiscais', dados),
   nfseTentarNovamente:(id) => api.post(`/financeiro/notas-fiscais/${id}/tentar-novamente`),
   nfseBaixarXml:      (id) => api.get(`/financeiro/notas-fiscais/${id}/xml`, { responseType: 'blob' }),
+  nfseBaixarPdf:      (id) => api.get(`/financeiro/notas-fiscais/${id}/pdf`, { responseType: 'blob' }),
   nfseExportarExcel:  (params) => api.get('/financeiro/notas-fiscais/exportar', { params, responseType: 'blob' }),
 };
 
