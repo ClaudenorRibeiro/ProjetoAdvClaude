@@ -235,10 +235,17 @@ function escaparXml(texto) {
 // mesma lógica de "hora de Brasília" já usada no resto do sistema
 // (backend/src/config/database.js).
 function formatarDataHoraLocalSp(data) {
+  // data.getTime() já é um instante absoluto (epoch UTC) — não depende do
+  // fuso do sistema operacional, então não precisa (e não pode) somar
+  // data.getTimezoneOffset(): isso somaria o fuso da MÁQUINA onde o Node
+  // está rodando por cima, o que só dava certo em servidor configurado em
+  // UTC. Num PC/servidor já em horário de Brasília, isso adiantava o
+  // horário em 3h — e foi exatamente esse bug real que o governo recusou em
+  // Homologação (erro E0008, 19/12/2026: "a emissão não pode ser depois do
+  // processamento"). Fuso de São Paulo/Brasília não observa horário de
+  // verão atualmente, por isso -3h é sempre fixo.
   const offsetMs = -3 * 60 * 60 * 1000;
-  // Cálculo direto em UTC + (-3h), evitando depender do fuso local do processo Node:
-  const utcMs = data.getTime() + data.getTimezoneOffset() * 60000;
-  const spMs = utcMs + offsetMs;
+  const spMs = data.getTime() + offsetMs;
   const sp = new Date(spMs);
   const pad = (n) => String(n).padStart(2, '0');
   return `${sp.getUTCFullYear()}-${pad(sp.getUTCMonth() + 1)}-${pad(sp.getUTCDate())}T${pad(sp.getUTCHours())}:${pad(sp.getUTCMinutes())}:${pad(sp.getUTCSeconds())}-03:00`;

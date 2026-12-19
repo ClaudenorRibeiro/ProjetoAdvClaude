@@ -187,3 +187,12 @@ test('formatarDataHoraLocalSp: sempre termina com -03:00 (nunca "Z"/UTC puro)', 
   const dh = nfseService.formatarDataHoraLocalSp(new Date());
   assert.match(dh, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}-03:00$/);
 });
+
+test('formatarDataHoraLocalSp: converte certo (UTC - 3h), não importa o fuso da máquina (nunca usar getTimezoneOffset — governo recusou com isso, 3h adiantado: erro real E0008, 19/12/2026)', () => {
+  // 2026-06-15T12:00:00Z (instante absoluto, independente de fuso) deve virar
+  // 09:00 em São Paulo/Brasília (UTC-3), sempre — rodando o teste em
+  // qualquer fuso de máquina.
+  const instanteUtc = new Date(Date.UTC(2026, 5, 15, 12, 0, 0));
+  const dh = nfseService.formatarDataHoraLocalSp(instanteUtc);
+  assert.equal(dh, '2026-06-15T09:00:00-03:00');
+});
