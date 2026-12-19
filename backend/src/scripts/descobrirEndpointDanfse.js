@@ -21,17 +21,24 @@ const { pool } = require('../config/database');
 const { descriptografar } = require('../utils/criptografiaSegredo');
 const nfseService = require('../services/nfseService');
 
-const BASE = 'https://adn.producaorestrita.nfse.gov.br';
-
-const CAMINHOS = [
-  '/danfse/{chave}',
-  '/municipios/danfse/{chave}',
-  '/nfse/{chave}/danfse',
-  '/municipios/nfse/{chave}/danfse',
-  '/danfse/{chave}/pdf',
-  '/v1/danfse/{chave}',
-  '/v2/danfse/{chave}',
-  '/adn/danfse/{chave}',
+// Testa em dois hosts — ADN (onde deveria estar o DANFSe) e SEFIN (onde a
+// nota foi emitida) — porque todos os caminhos de DANFSe deram 404 na
+// primeira rodada: pode ser atraso de sincronização entre os dois, não só
+// caminho errado. Por isso testa primeiro a CONSULTA simples da nota (não é
+// PDF, só confirma se o documento já está visível ali) em cada host.
+const ALVOS = [
+  { base: 'https://adn.producaorestrita.nfse.gov.br',                 caminho: '/nfse/{chave}' },
+  { base: 'https://adn.producaorestrita.nfse.gov.br',                 caminho: '/municipios/nfse/{chave}' },
+  { base: 'https://sefin.producaorestrita.nfse.gov.br/SefinNacional', caminho: '/nfse/{chave}' },
+  { base: 'https://adn.producaorestrita.nfse.gov.br',                 caminho: '/danfse/{chave}' },
+  { base: 'https://adn.producaorestrita.nfse.gov.br',                 caminho: '/municipios/danfse/{chave}' },
+  { base: 'https://sefin.producaorestrita.nfse.gov.br/SefinNacional', caminho: '/danfse/{chave}' },
+  { base: 'https://adn.producaorestrita.nfse.gov.br',                 caminho: '/nfse/{chave}/danfse' },
+  { base: 'https://adn.producaorestrita.nfse.gov.br',                 caminho: '/municipios/nfse/{chave}/danfse' },
+  { base: 'https://adn.producaorestrita.nfse.gov.br',                 caminho: '/danfse/{chave}/pdf' },
+  { base: 'https://adn.producaorestrita.nfse.gov.br',                 caminho: '/v1/danfse/{chave}' },
+  { base: 'https://adn.producaorestrita.nfse.gov.br',                 caminho: '/v2/danfse/{chave}' },
+  { base: 'https://adn.producaorestrita.nfse.gov.br',                 caminho: '/adn/danfse/{chave}' },
 ];
 
 function testarCaminho(url, certPem, keyPem) {
@@ -63,13 +70,15 @@ async function main() {
   const senha = descriptografar(cfg.certificadoSenhaCifrada);
   const { certPem, keyPem } = nfseService.extrairCertificado(Buffer.from(certificadoBase64, 'base64'), senha);
 
-  console.log(`Testando ${CAMINHOS.length} caminhos com a chave ${chave}...\n`);
-  for (const modelo of CAMINHOS) {
-    const caminho = modelo.replace('{chave}', encodeURIComponent(chave));
-    const resultado = await testarCaminho(BASE + caminho, certPem, keyPem);
-    console.log(`${caminho}  →  HTTP ${resultado.statusCode}  (${resultado.tamanho} bytes)`);
+  console.log(`Testando ${ALVOS.length} combinações com a chave ${chave}...\n`);
+  for (const alvo of ALVOS) {
+    const caminho = alvo.caminho.replace('{chave}', encodeURIComponent(chave));
+    const resultado = await testarCaminho(alvo.base + caminho, certPem, keyPem);
+    console.log(`${alvo.base}${caminho}  →  HTTP ${resultado.statusCode}  (${resultado.tamanho} bytes)`);
   }
-  console.log('\nProcure acima o único que NÃO deu 404 (idealmente 200, com bytes > 0 — isso é o PDF).');
+  console.log('\nProcure acima o único que NÃO deu 404 — nas 3 primeiras linhas (consulta simples da nota,');
+  console.log('sem ser PDF): se TODAS derem 404, o problema é a nota não estar visível ali ainda (sync),');
+  console.log('não o caminho do PDF. Nas linhas de baixo (danfse): idealmente 200, com bytes > 0 = o PDF.');
   process.exit(0);
 }
 
