@@ -157,7 +157,14 @@ function montarXmlDps(dados) {
   const tomadorDocumento = String(dados.tomador?.documento || '').replace(/\D/g, '');
 
   const retISSQN = dados.retencaoIss ? '1' : '2'; // 1=retido, 2=não retido
-  const regimeEspecialSn = '1'; // Simples Nacional (microempreendedor/ME/EPP)
+  // Situação perante o Simples Nacional (domínio oficial do leiaute):
+  // 1=Não Optante; 2=Optante MEI; 3=Optante ME/EPP (nosso caso — confirmado
+  // no PDF de uma nota real já emitida: "Optante - Microempresa ou Empresa
+  // de Pequeno Porte"). Valor "1" estava errado (dizia o oposto: Não
+  // Optante) — governo recusou (erro real E0160, 19/12/2026: "a opção de
+  // situação perante o Simples Nacional... não está de acordo com o
+  // cadastro").
+  const regimeEspecialSn = '3';
 
   const valor = Number(dados.valor || 0).toFixed(2);
   const aliquota = Number(dados.aliquotaSimples || 0).toFixed(2);
