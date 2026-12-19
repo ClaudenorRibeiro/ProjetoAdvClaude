@@ -62,6 +62,18 @@ test('montarXmlDps: monta o Id da DPS com município + tipo de inscrição + CNP
   assert.match(xml, /<vServ>2500\.00<\/vServ>/);
 });
 
+test('montarXmlDps: pTotTribSN fica direto dentro de <totTrib>, sem <vTotTrib> (regra oficial E0712 do governo, ME/EPP Simples Nacional)', () => {
+  const { xml } = nfseService.montarXmlDps({
+    ambiente: 'homologacao', cnpj: '26307127000141', codigoMunicipio: '3550308',
+    codigoTributacaoNacional: '1714001', serie: '1', numeroDps: '1',
+    tomador: { tipo: 'fisica', documento: '12345678909', nome: 'Fulano' },
+    valor: 2500, descricao: 'X', aliquotaSimples: 8.79, retencaoIss: false,
+  });
+  assert.match(xml, /<totTrib><pTotTribSN>8\.79<\/pTotTribSN><\/totTrib>/);
+  assert.doesNotMatch(xml, /<vTotTrib>/);
+  assert.doesNotMatch(xml, /<indTotTrib>/);
+});
+
 test('montarXmlDps: ambiente de produção vira tpAmb=1; tomador jurídica usa <CNPJ>', () => {
   const { xml } = nfseService.montarXmlDps({
     ambiente: 'producao', cnpj: '26307127000141', codigoMunicipio: '3550308',

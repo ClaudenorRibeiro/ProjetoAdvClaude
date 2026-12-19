@@ -1,18 +1,25 @@
 // ============================================================
 // NOTA FISCAL (NFS-e) — Sistema Nacional / "Emissor Nacional" do governo.
 //
-// ATENÇÃO — LIMITAÇÃO CONHECIDA E DECLARADA (regra nº 0 do CLAUDE.md: nunca
-// supor, sempre conferir): a estrutura exata do XML da DPS abaixo (nomes e
-// hierarquia das tags) foi montada com o melhor conhecimento disponível do
-// leiaute oficial "Anexo I" do governo e dos detalhes que o usuário confirmou
-// com screenshots reais (ver comentários pontuais). NÃO foi possível, nesta
-// sessão, buscar e conferir o XSD/manual oficial direto no gov.br nem em
-// espelhos de terceiros — a rede deste ambiente não alcança esses endereços.
-// Por isso, ESTE É O PONTO DE MAIOR RISCO de algo estar errado, e só um teste
-// real contra o ambiente de Homologação do governo (exige certificado e-CNPJ
-// real) confirma que o XML bate 100% com o que o governo espera. Antes de
-// qualquer emissão real, confirme o leiaute atual em:
-//   https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/
+// ATUALIZAÇÃO (19/12/2026): a estrutura abaixo foi CONFERIDA contra a planilha
+// oficial do governo (gov.br/nfse > Biblioteca > Documentação Técnica >
+// Homologação/testes > Nota Técnica SE/CGNFS-e nº 009 > "Anexo I SEFIN ADN DPS
+// NFSe SNNFSe Produção Restrita v1.02", abas "LEIAUTE DPS_NFS-e 1.02" e "RN
+// DPS_NFS-e 1.02", o usuário baixou e enviou o arquivo real). Confirmado:
+// - `tribFed` (PIS/COFINS/IRRF/CSLL) é um grupo OPCIONAL (ocorrência "0-1") —
+//   para "não informado" o certo é simplesmente OMITIR o bloco inteiro, que é
+//   o que este código já faz. Nada a mudar aqui.
+// - `totTrib`: para quem é Simples Nacional ME/EPP (este escritório), a regra
+//   oficial E0712 proíbe usar `indTotTrib`, e a alíquota aproximada vai em
+//   `pTotTribSN` DIRETO dentro de `<totTrib>` — sem o grupo `<vTotTrib>`
+//   (esse é só para quem NÃO é Simples Nacional). Um erro de aninhamento
+//   (`pTotTribSN` preso dentro de `<vTotTrib>`) foi encontrado e corrigido
+//   nesta data a partir dessa conferência.
+// Ainda NÃO conferido contra a planilha oficial: o restante do XML (grupos
+// `prest`, `toma`, `serv`, assinatura, etc.) — foi montado com o melhor
+// conhecimento disponível e só um teste real em Homologação (certificado
+// e-CNPJ real) confirma 100%. Antes de emissão real, reconfirme o leiaute
+// atual em: https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/
 // ============================================================
 
 const forge = require('node-forge');
@@ -156,9 +163,7 @@ function montarXmlDps(dados) {
       `<tpRetISSQN>${retISSQN}</tpRetISSQN>` +
     `</tribMun>` +
     `<totTrib>` +
-      `<vTotTrib>` +
-        `<pTotTribSN>${aliquota}</pTotTribSN>` +
-      `</vTotTrib>` +
+      `<pTotTribSN>${aliquota}</pTotTribSN>` +
     `</totTrib>` +
   `</trib>` +
 `</valores>` +
