@@ -245,15 +245,17 @@ async function tentarEmitir(notaId) {
     const resposta = await nfseService.enviarNfse({ ambiente: nota.ambiente, certPem, keyPem, dpsXmlGZipB64 });
 
     if (resposta.statusCode >= 200 && resposta.statusCode < 300) {
+      // Confirmado com uma emissão real em Homologação (19/12/2026): a
+      // resposta de sucesso vem com `chaveAcesso` (direto) e o XML de verdade
+      // compactado em `nfseXmlGZipB64` — o número da NFS-e não vem separado,
+      // só dentro desse XML (tag <nNFSe>).
       const corpo = resposta.corpo || {};
-      // Nomes de campo da resposta ainda não confirmados contra a documentação oficial
-      // (ver aviso no topo de nfseService.js) — tenta os nomes mais prováveis e, se não
-      // achar, guarda a resposta inteira mesmo assim (nunca perde o resultado).
-      const numeroNfse  = corpo.numeroNFSe || corpo.numero_nfse || corpo.numeroNfse || null;
-      const chaveAcesso = corpo.chaveAcesso || corpo.chave_acesso || null;
+      const chaveAcesso = corpo.chaveAcesso || null;
+      const xmlNfse = corpo.nfseXmlGZipB64 ? nfseService.descompactarBase64(corpo.nfseXmlGZipB64) : JSON.stringify(corpo);
+      const numeroNfse = nfseService.extrairNumeroNfse(xmlNfse);
       await pool.execute(
         `UPDATE nota_fiscal SET status='emitida', numero_nfse=?, chave_acesso=?, xml_nfse=?, mensagem_erro=NULL, atualizado_em=NOW() WHERE id=?`,
-        [numeroNfse, chaveAcesso, JSON.stringify(corpo), notaId]
+        [numeroNfse, chaveAcesso, xmlNfse, notaId]
       );
       return { id: notaId, status: 'emitida', numeroNfse, chaveAcesso };
     }

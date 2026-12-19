@@ -34,13 +34,27 @@
 // (antes do governo reclamar) mais 2 tags obrigatórias faltando por inteiro:
 // `<indDest>` (logo após `</toma>`) e `<locPrest>` (dentro de `<serv>`, antes
 // de `<cServ>`) — ambas já corrigidas e travadas em teste.
-// Com essas correções, a estrutura de `infDPS` (ordem e presença de todo
-// campo obrigatório) está conferida, campo a campo, contra a planilha oficial
-// — porém SEM GARANTIA ainda de que o governo aceita a nota de ponta a ponta:
-// só a próxima tentativa real confirma (grupos `prest`/`toma`/`serv` têm
-// muitos campos OPCIONAIS que não enviamos — todos conferidos como realmente
-// opcionais na planilha, mas o teor exato de cada valor enviado, ex.: CST do
-// ISSQN, ainda não passou por validação real completa).
+// Depois disso, mais 3 erros reais corrigidos: `cTribNac`/`cNBS` recusados
+// por ter pontuação (`soDigitos()` tira tudo que não é número antes de
+// montar); `dhEmi` vindo 3h adiantado por um bug de fuso em
+// `formatarDataHoraLocalSp` (somava o fuso do SISTEMA OPERACIONAL por cima,
+// sem precisar — corrigido pra só `getTime() - 3h`); `opSimpNac`/
+// `regApTribSN`/`tpRetISSQN` com valores errados ou faltando (a situação
+// perante o Simples Nacional dizia "Não Optante" quando é "Optante ME/EPP";
+// faltava o regime de apuração, obrigatório pra ME/EPP; a retenção do ISSQN
+// estava com o mapeamento 1/2 invertido).
+// 🎉 RESULTADO (19/12/2026): com todas essas correções, uma nota de teste foi
+// EMITIDA de verdade em Homologação — primeira confirmação de ponta a ponta
+// de que este XML é aceito pelo Sistema Nacional NFS-e. A resposta de
+// sucesso tem `chaveAcesso` direto e o XML real compactado em
+// `nfseXmlGZipB64` (sem número da nota separado — só dentro desse XML,
+// `descompactarBase64`/`extrairNumeroNfse` cuidam disso).
+// Ainda assim, isso NÃO é garantia de que toda nota sempre vai passar: os
+// grupos `prest`/`toma`/`serv` têm muitos campos OPCIONAIS que não enviamos
+// (conferidos como realmente opcionais na planilha), e um caso diferente do
+// testado aqui (outro tipo de serviço, tomador PJ, etc.) pode expor mais
+// alguma coisa. Antes de qualquer emissão em Produção, reconfirme o leiaute
+// atual em: https://www.gov.br/nfse/pt-br/biblioteca/documentacao-tecnica/
 // ============================================================
 
 const forge = require('node-forge');
@@ -304,6 +318,23 @@ function compactarBase64(xmlAssinado) {
   return zlib.gzipSync(Buffer.from(xmlAssinado, 'utf8')).toString('base64');
 }
 
+// Inverso de compactarBase64 — usado para ler o XML de verdade que o governo
+// devolve dentro da resposta de sucesso (campo `nfseXmlGZipB64`), confirmado
+// com uma emissão real em Homologação (19/12/2026).
+function descompactarBase64(b64) {
+  return zlib.gunzipSync(Buffer.from(b64, 'base64')).toString('utf8');
+}
+
+// Lê o número da NFS-e de dentro do XML de verdade (a resposta do governo não
+// tem esse número separado, só dentro do XML — confirmado numa emissão real
+// em Homologação, 19/12/2026). Vem sempre com 13 dígitos (zeros à esquerda,
+// confirmado no leiaute oficial); tira os zeros pra exibir igual ao DANFSe
+// real ("Número da NFS-e: 8", não "0000000000008").
+function extrairNumeroNfse(xmlNfse) {
+  const m = /<nNFSe>(\d+)<\/nNFSe>/.exec(String(xmlNfse || ''));
+  return m ? String(Number(m[1])) : null;
+}
+
 // ------------------------------------------------------------
 // Envia a DPS já assinada/compactada para o Emissor Nacional, autenticando
 // com o certificado (mTLS). `ambiente` escolhe a URL base (Homologação por
@@ -381,6 +412,8 @@ module.exports = {
   montarXmlDps,
   assinarXml,
   compactarBase64,
+  descompactarBase64,
+  extrairNumeroNfse,
   enviarNfse,
   baixarDanfse,
   classificarErro,

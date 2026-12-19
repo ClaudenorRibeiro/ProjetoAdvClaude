@@ -200,6 +200,18 @@ test('compactarBase64: gera uma string base64 não vazia e reversível (gunzip v
   assert.equal(devolta, xmlOriginal);
 });
 
+test('descompactarBase64: é o inverso de compactarBase64', () => {
+  const xmlOriginal = '<NFSe><infNFSe><nNFSe>0000000000008</nNFSe></infNFSe></NFSe>';
+  const b64 = nfseService.compactarBase64(xmlOriginal);
+  assert.equal(nfseService.descompactarBase64(b64), xmlOriginal);
+});
+
+test('extrairNumeroNfse: lê o número de dentro do XML e tira os zeros à esquerda (resposta do governo não tem esse número separado — confirmado numa emissão real em Homologação, 19/12/2026)', () => {
+  const xml = '<NFSe><infNFSe><nNFSe>0000000000008</nNFSe></infNFSe></NFSe>';
+  assert.equal(nfseService.extrairNumeroNfse(xml), '8');
+  assert.equal(nfseService.extrairNumeroNfse('<NFSe></NFSe>'), null);
+});
+
 test('classificarErro: erro de rede é temporário; recusa do governo é definitivo', () => {
   assert.equal(nfseService.classificarErro({ code: 'ETIMEDOUT' }), 'temporario');
   assert.equal(nfseService.classificarErro({ code: 'ECONNREFUSED' }), 'temporario');
