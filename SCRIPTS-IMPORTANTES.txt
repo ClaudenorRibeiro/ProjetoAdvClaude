@@ -53,6 +53,10 @@ PARA RODAR NO HEIDISQL (banco)
                                                             vigilancia continuam. Roda DEPOIS de sql_vigilancias_para_heidi.sql. Repetivel. Termina com PRONTO.
   quality/sql/CRIAR_BANCO_TESTE_HEIDISQL.sql    IMPORTANTE  Cria o banco isolado de testes (necessário para a bateria completa).
 
+  backend/src/scripts/descobrirEndpointDanfse.js TEMPORÁRIO  Descobre qual caminho (URL) o ADN do governo usa de verdade para o PDF (DANFSe) da Nota Fiscal — testa vários
+                                                            candidatos com o certificado já configurado. Rodar (dentro de backend/): node src/scripts/descobrirEndpointDanfse.js
+                                                            <chaveAcesso de uma nota já emitida>. Pode apagar assim que o caminho certo for confirmado e fixado em nfseService.js.
+
 PARA RODAR NO SSH DA AWS (Lightsail, como usuário ubuntu, SEM sudo)
   aws_antonio_codigo_salvar_e_voltar.sh         IMPORTANTE  Antônio: 'salvar' guarda uma cópia do CÓDIGO antes de atualizar; 'listar' mostra as cópias; 'voltar' devolve a cópia
   aws_erick_codigo_salvar_e_voltar.sh           IMPORTANTE  Erick: o mesmo. Não mexem no banco (o banco volta pelo HeidiSQL). Cada um recusa rodar na instância errada.
