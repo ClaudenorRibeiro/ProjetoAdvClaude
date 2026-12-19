@@ -258,9 +258,13 @@ async function tentarEmitir(notaId) {
       return { id: notaId, status: 'emitida', numeroNfse, chaveAcesso };
     }
 
-    const mensagem = (resposta.corpo && (resposta.corpo.mensagem || resposta.corpo.erro || resposta.corpo.message))
-      || `O governo recusou a nota (HTTP ${resposta.statusCode}).`;
-    throw Object.assign(new Error(String(mensagem)), { statusCode: resposta.statusCode });
+    // Guarda a resposta do governo INTEIRA (nunca só um campo adivinhado) — o
+    // nome exato do campo de erro na resposta do governo não está confirmado
+    // (ver aviso no topo de nfseService.js), então tentar só "mensagem"/"erro"/
+    // "message" pode nunca bater e esconder a causa real da recusa.
+    const corpoTexto = typeof resposta.corpo === 'string' ? resposta.corpo : JSON.stringify(resposta.corpo);
+    const mensagem = `O governo recusou a nota (HTTP ${resposta.statusCode}): ${corpoTexto}`;
+    throw Object.assign(new Error(mensagem), { statusCode: resposta.statusCode });
   } catch (errEmissao) {
     const tipo = errEmissao.definitivo ? 'definitivo' : nfseService.classificarErro(errEmissao);
     const novasTentativas = (nota.tentativas || 0) + 1;
