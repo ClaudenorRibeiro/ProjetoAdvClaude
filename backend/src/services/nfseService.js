@@ -113,9 +113,16 @@ function montarXmlDps(dados) {
   const tipoInscricaoFederal = '2'; // CNPJ=2, CPF=1 (convenção confirmada do leiaute da NFS-e nacional)
   const cnpjSoDigitos = String(dados.cnpj || '').replace(/\D/g, '').padStart(14, '0');
   const codigoMunicipio = String(dados.codigoMunicipio || '').padStart(7, '0');
-  const serie = String(dados.serie || '1').padStart(5, '0');
-  const numeroDps = String(dados.numeroDps || '1').padStart(15, '0');
-  const idInfDps = `DPS${codigoMunicipio}${tipoInscricaoFederal}${cnpjSoDigitos}${serie}${numeroDps}`;
+  // No "Id" da DPS (abaixo), série e número entram com largura FIXA (zeros à
+  // esquerda) — é assim que o leiaute define esse identificador. Mas dentro do
+  // próprio XML, as tags <serie> e <nDPS> são NUMÉRICAS de verdade (TIPO "N" no
+  // leiaute oficial) — o governo recusa (erro real E1235/TSNumDPS, 19/12/2026)
+  // se vierem com zero à esquerda. Por isso duas versões de cada uma aqui.
+  const serieFixa = String(dados.serie || '1').padStart(5, '0');
+  const numeroDpsFixo = String(dados.numeroDps || '1').padStart(15, '0');
+  const serie = String(Number(dados.serie || 1));
+  const numeroDps = String(Number(dados.numeroDps || 1));
+  const idInfDps = `DPS${codigoMunicipio}${tipoInscricaoFederal}${cnpjSoDigitos}${serieFixa}${numeroDpsFixo}`;
 
   const tomadorTipoTag = dados.tomador?.tipo === 'juridica' ? 'CNPJ' : 'CPF';
   const tomadorDocumento = String(dados.tomador?.documento || '').replace(/\D/g, '');

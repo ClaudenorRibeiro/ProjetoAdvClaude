@@ -61,6 +61,11 @@ test('montarXmlDps: monta o Id da DPS com município + tipo de inscrição + CNP
   assert.match(xml, /<CPF>12345678909<\/CPF>/);
   assert.match(xml, /<xNome>Fulano de Tal<\/xNome>/);
   assert.match(xml, /<vServ>2500\.00<\/vServ>/);
+  // As tags <serie>/<nDPS> são numéricas de verdade — sem zero à esquerda,
+  // mesmo com o Id (acima) usando a versão de largura fixa (governo recusou
+  // com zero à esquerda: erro real E1235/TSNumDPS, 19/12/2026).
+  assert.match(xml, /<serie>1<\/serie>/);
+  assert.match(xml, /<nDPS>42<\/nDPS>/);
 });
 
 test('montarXmlDps: pTotTribSN fica direto dentro de <totTrib>, sem <vTotTrib> (regra oficial E0712 do governo, ME/EPP Simples Nacional)', () => {
