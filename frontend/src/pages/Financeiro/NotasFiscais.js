@@ -11,6 +11,13 @@ import { formatarData, formatarMoeda, hojeLocal } from '../../utils/formatters';
 import { toast } from 'react-toastify';
 import MenuAcoes from '../../components/MenuAcoes';
 
+// Com responseType:'blob', uma resposta de erro também vem como Blob (não
+// JSON direto) — precisa ler o texto pra achar a mensagem real do backend
+// (mesmo padrão já usado em Relatorios/novo/Resultado.js).
+async function mensagemDoBlob(err) {
+  try { return (JSON.parse(await err.response.data.text()) || {}).mensagem || null; } catch { return null; }
+}
+
 const STATUS_LABEL = {
   pendente: 'Pendente', enviando: 'Enviando...', emitida: 'Emitida', erro: 'Erro',
 };
@@ -52,7 +59,7 @@ export default function NotasFiscais() {
       const link = document.createElement('a');
       link.href = url; link.download = `nfse-${nota.numero_nfse || nota.id}.xml`; link.click();
       URL.revokeObjectURL(url);
-    } catch { toast.error('Erro ao baixar o XML'); }
+    } catch (err) { toast.error(await mensagemDoBlob(err) || 'Erro ao baixar o XML'); }
   }
 
   async function baixarPdf(nota) {
@@ -62,7 +69,7 @@ export default function NotasFiscais() {
       const link = document.createElement('a');
       link.href = url; link.download = `nfse-${nota.numero_nfse || nota.id}.pdf`; link.click();
       URL.revokeObjectURL(url);
-    } catch { toast.error('Erro ao baixar o PDF'); }
+    } catch (err) { toast.error(await mensagemDoBlob(err) || 'Erro ao baixar o PDF'); }
   }
 
   async function exportar() {

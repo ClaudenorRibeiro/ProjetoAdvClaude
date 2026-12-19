@@ -361,7 +361,9 @@ async function baixarPdf(req, res) {
       ambiente: rows[0].ambiente, certPem, keyPem, chaveAcesso: rows[0].chave_acesso,
     });
     if (resposta.statusCode < 200 || resposta.statusCode >= 300) {
-      return erro(res, `O governo não devolveu o PDF desta nota (HTTP ${resposta.statusCode}).`);
+      const corpoTexto = Buffer.isBuffer(resposta.corpo) ? resposta.corpo.toString('utf8') : String(resposta.corpo || '');
+      console.error(`Baixar PDF (DANFSe) recusado pelo ADN — HTTP ${resposta.statusCode}:`, corpoTexto);
+      return erro(res, `O governo não devolveu o PDF desta nota (HTTP ${resposta.statusCode}): ${corpoTexto}`);
     }
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="nfse-${rows[0].numero_nfse || id}.pdf"`);
