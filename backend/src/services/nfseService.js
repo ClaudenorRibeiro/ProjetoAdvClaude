@@ -380,7 +380,11 @@ async function baixarDanfse({ ambiente, certPem, keyPem, chaveAcesso }) {
 
   return new Promise((resolve, reject) => {
     const req = https.request(
-      `${base}/danfse/${encodeURIComponent(chaveAcesso)}`,
+      // Prefixo "/municipios" — inferido (não confirmado explicitamente no
+      // manual): a única URL completa que o manual mostra é o Swagger em
+      // ".../municipios/docs/..."; sem o prefixo, o governo devolveu 404
+      // numa tentativa real (19/12/2026). Reconfirme se voltar a dar 404.
+      `${base}/municipios/danfse/${encodeURIComponent(chaveAcesso)}`,
       { method: 'GET', cert: certPem, key: keyPem, timeout: 30000 },
       (res) => {
         const pedacos = [];
