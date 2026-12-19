@@ -100,6 +100,11 @@ test('montarXmlDps: opSimpNac=3 (Optante ME/EPP) — "1" (Não Optante) estava e
     valor: 100, descricao: 'teste',
   });
   assert.match(xml, /<opSimpNac>3<\/opSimpNac>/);
+  // <regApTribSN> é obrigatório para opSimpNac=3 (ME/EPP) — faltava inteiro,
+  // governo recusou (erro real E0166, 19/12/2026). 1 = regime de apuração dos
+  // tributos federais e municipal pelo Simples Nacional (confirmado no PDF
+  // de uma nota real já emitida).
+  assert.match(xml, /<opSimpNac>3<\/opSimpNac><regApTribSN>1<\/regApTribSN><regEspTrib>/);
 });
 
 test('montarXmlDps: pTotTribSN fica direto dentro de <totTrib>, sem <vTotTrib> (regra oficial E0712 do governo, ME/EPP Simples Nacional)', () => {

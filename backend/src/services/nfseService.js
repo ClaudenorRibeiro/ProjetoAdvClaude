@@ -193,6 +193,11 @@ function montarXmlDps(dados) {
   `<IM>${escaparXml(String(dados.inscricaoMunicipal || ''))}</IM>` +
   `<regTrib>` +
     `<opSimpNac>${regimeEspecialSn}</opSimpNac>` +
+    // Obrigatório para quem é optante ME/EPP (opSimpNac=3) — confirmado no
+    // PDF de uma nota real já emitida ("Regime de apuração dos tributos
+    // federais e municipal pelo Simples Nacional" = opção 1). Faltava
+    // inteiro, governo recusou (erro real E0166, 19/12/2026).
+    `<regApTribSN>1</regApTribSN>` +
     `<regEspTrib>0</regEspTrib>` +
   `</regTrib>` +
 `</prest>` +
