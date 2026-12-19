@@ -55,7 +55,7 @@ test('montarXmlDps: monta o Id da DPS com município + tipo de inscrição + CNP
   });
   assert.equal(idInfDps, 'DPS355030822630712700014100001000000000000042');
   assert.match(xml, /^<\?xml version="1\.0" encoding="UTF-8"\?>/); // governo recusa sem isso (erro real E1229, 19/12/2026)
-  assert.match(xml, /<DPS xmlns="http:\/\/www\.sped\.fazenda\.gov\.br\/nfse" versao="1\.00">/);
+  assert.match(xml, /<DPS xmlns="http:\/\/www\.sped\.fazenda\.gov\.br\/nfse" versao="1\.02">/); // governo recusou "1.00" (erro real E1235, 19/12/2026): TVerNFSe exige a versão atual da planilha oficial, 1.02
   assert.match(xml, new RegExp(`Id="${idInfDps}"`));
   assert.match(xml, /<tpAmb>2<\/tpAmb>/); // homologação = 2
   assert.match(xml, /<CPF>12345678909<\/CPF>/);

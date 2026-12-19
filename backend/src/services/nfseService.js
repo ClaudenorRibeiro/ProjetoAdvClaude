@@ -134,7 +134,7 @@ function montarXmlDps(dados) {
 
   const xml =
 `<?xml version="1.0" encoding="UTF-8"?>` +
-`<DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.00">` +
+`<DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02">` +
 `<infDPS Id="${idInfDps}">` +
 `<tpAmb>${dados.ambiente === 'producao' ? '1' : '2'}</tpAmb>` +
 `<dhEmi>${dhEmi}</dhEmi>` +
