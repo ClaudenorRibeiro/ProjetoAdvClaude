@@ -578,11 +578,11 @@ test('@critical Repassar pelo menu da parcela: com cliente E parceiro pendentes 
   await abrirAba(page, CNJ1);
   await abrirParcelas(page);
   await expect(parcelaRecebida(page).getByText('Falta repassar ao cliente')).toBeVisible();
-  await expect(parcelaRecebida(page).getByText('Falta repassar ao parceiro')).toBeVisible();
+  await expect(parcelaRecebida(page).getByText('Falta repassar a Parceiro Repasse C8')).toBeVisible();
   await abrirMenuAcoes(page, parcelaRecebida(page));
   await page.getByRole('button', { name: /^\S*\s*Repassar/ }).first().hover();
   await expect(page.getByRole('button', { name: /Repassar ao cliente/ })).toBeVisible();
-  await expect(page.getByRole('button', { name: /^\S*\s*Repassar ao parceiro$/ })).toBeVisible();   // o item do menu não leva o nome (a coluna Parceria e a janela do repasse já mostram quem é)
+  await expect(page.getByRole('button', { name: /^\S*\s*Repassar ao parceiro: Parceiro Repasse C8$/ })).toBeVisible();   // o item do menu leva o nome do parceiro
   // o painel do submenu acompanha o tamanho do texto e NÃO invade o menu principal (antes o texto comprido passava da borda e ficava por cima de "Histórico")
   const painelSub = page.getByRole('button', { name: /Repassar ao parceiro/ }).locator('..');
   const menuPrincipal = page.getByRole('button', { name: /Desfazer recebimento/ }).locator('..');
@@ -609,10 +609,10 @@ test('@critical Repassar pelo menu da parcela: cliente já repassado e parceiro 
   await loginPelaTela(page);
   await abrirAba(page, CNJ1);
   await abrirParcelas(page);
-  await expect(parcelaRecebida(page).getByText('Falta repassar ao parceiro')).toBeVisible();
+  await expect(parcelaRecebida(page).getByText('Falta repassar a Parceiro Repasse C8')).toBeVisible();
   await abrirMenuAcoes(page, parcelaRecebida(page));
   await expect(page.getByRole('button', { name: /Repassar ao cliente/ })).toHaveCount(0);
-  await page.getByRole('button', { name: /^\S*\s*Repassar ao parceiro$/ }).click();
+  await page.getByRole('button', { name: /^\S*\s*Repassar ao parceiro: Parceiro Repasse C8$/ }).click();
   await expect(janela(page, 'Repassar ao parceiro (Parceiro Repasse C8)')).toBeVisible();
 });
 
