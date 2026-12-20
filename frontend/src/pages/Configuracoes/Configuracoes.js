@@ -1527,7 +1527,7 @@ function TabIntegracoes() {
       const { chaveDefinida, certificadoDefinido, certificadoValidade, ...payload } = integracoes[modulo] || {};
       await configuracaoAPI.salvarIntegracao(modulo, payload);
       toast.success(`Configurações de ${modulo} salvas!`);
-    } catch { toast.error('Erro ao salvar'); }
+    } catch (err) { toast.error(err.response?.data?.mensagem || 'Erro ao salvar'); }
     finally { setSalvando(''); }
   }
 
