@@ -112,6 +112,10 @@ test('@critical Configurações > Nota Fiscal: recusa ativar sem dados fiscais n
 });
 
 test('@critical Permissão e emissão: só quem tem "Notas Fiscais" vê a aba/o botão; "Gerar nota fiscal" só na parcela paga; a nota aparece na lista mesmo quando a emissão falha', async ({ page, request }) => {
+  // Teste pesado (2 logins, 2 buscas, pagamento de parcela, vários menus e uma tentativa real de emissão
+  // que pode levar até 35s) — os 150s do describe.configure não bastam numa bateria carregada; mesmo
+  // padrão já usado em financeiro-controles.spec.js para o teste mais pesado de lá.
+  test.setTimeout(420_000);
   // F não pode vir do beforeAll: o fixture "request" de lá não pode ser reusado dentro de um teste
   // (regra do Playwright) — prepararFinanceiro() é idempotente, então reaproveita o que já existe.
   const F = await prepararFinanceiro(request);

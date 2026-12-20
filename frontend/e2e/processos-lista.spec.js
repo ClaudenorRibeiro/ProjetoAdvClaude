@@ -312,12 +312,16 @@ test('@critical Lista de Processos: erro do servidor mostra aviso e a tela não 
   const resposta = page.waitForResponse(r => r.request().method() === 'GET'
     && /\/api\/processos\/pastas\?/.test(r.url()) && /busca=LISTA(\+|%20)E2E(\+|%20)02/.test(r.url()));
   await page.getByPlaceholder(CAMPO_BUSCA).fill('LISTA E2E 02');
-  await aguardarRespostaProcessada(page, await resposta);
-  // Confere com tolerância (tenta de novo até bater ou estourar o tempo): se ainda sobrar alguma
-  // instabilidade de render depois da resposta, isso NÃO esconde um defeito — só evita um falso negativo.
-  await expect(async () => {
-    expect(await pastasDasLinhas(page)).toEqual([8102]);
-  }).toPass({ timeout: 10000 });
+  const respostaBusca = await resposta;
+  // Diagnóstico decisivo (as 2 tentativas anteriores, de espera, não resolveram — o resultado errado
+  // se repetiu mesmo depois de confirmada a resposta e mais 10s de tolerância): conferir primeiro o que
+  // o SERVIDOR respondeu de verdade para esta busca, antes de olhar a tela. Se o servidor já devolver
+  // errado, o defeito não é da tela nem deste teste — é da busca no backend; se o servidor responder
+  // certo e a tela mostrar outra coisa, aí sim é um problema de render para investigar à parte.
+  const corpoResposta = await respostaBusca.json();
+  expect(corpoResposta?.dados?.registros?.map(p => p.numPasta), 'resposta do servidor para esta busca').toEqual([8102]);
+  await aguardarRespostaProcessada(page, respostaBusca);
+  expect(await pastasDasLinhas(page)).toEqual([8102]);
 });
 
 test('@critical Lista de Processos em tela pequena (celular): sem rolagem lateral da página e com os controles principais à vista', async ({ page }) => {
