@@ -34,6 +34,10 @@ function carregarAmbienteTeste() {
   process.env.DB_NAME = nome;
   process.env.JWT_SECRET = process.env.TEST_JWT_SECRET || 'chave-exclusiva-dos-testes-com-mais-de-32-caracteres';
   process.env.FRONTEND_URL = process.env.TEST_FRONTEND_URL || 'http://127.0.0.1:4173';
+  // Nota Fiscal (NFS-e): mesmo valor-padrão já usado nos testes de unidade/integração
+  // (criptografia-segredo.test.js, notas-fiscais.integration.test.js) — sem isso, o
+  // servidor de teste do navegador (e2e) nunca conseguiria salvar/ler um certificado.
+  process.env.NFSE_CRYPTO_KEY = process.env.NFSE_CRYPTO_KEY || 'chave_de_teste_bem_longa_32_caracteres_ou_mais';
 
   return { nome, usuario, host };
 }
