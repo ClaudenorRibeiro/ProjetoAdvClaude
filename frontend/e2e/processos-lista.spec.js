@@ -303,12 +303,9 @@ test('@critical Lista de Processos: erro do servidor mostra aviso e a tela não 
   await erroDeTela(page);
   await expect(page.getByPlaceholder(CAMPO_BUSCA)).toBeVisible();                                   // a tela continua utilizável
   await page.unroute('**/api/processos/pastas?**');
-  // Espera a resposta de verdade da busca "LISTA E2E 02" (não um tempo fixo): a tela só busca 350ms depois de
-  // parar de digitar, e um tempo fixo pode não bastar numa bateria pesada, com muitos testes já rodados antes.
-  const resposta = page.waitForResponse(r => r.url().includes('/api/processos/pastas') && r.url().includes('busca=LISTA') && r.url().includes('E2E'));
-  await page.getByPlaceholder(CAMPO_BUSCA).fill('LISTA E2E 02');
-  await resposta;
-  await aguardarTelaPronta(page);
+  // Usa o mesmo helper já testado do resto deste arquivo (espera a resposta de verdade, não um tempo fixo):
+  // a tela só busca 350ms depois de parar de digitar, e um tempo fixo pode não bastar numa bateria pesada.
+  await buscar(page, 'LISTA E2E 02');
   expect(await pastasDasLinhas(page)).toEqual([8102]);
 });
 

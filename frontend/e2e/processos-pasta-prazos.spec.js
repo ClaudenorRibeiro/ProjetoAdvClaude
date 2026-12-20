@@ -167,8 +167,10 @@ test('@critical Menu ⋮ do prazo conforme o estado: aberto, eu fazendo, outro f
   await esperar(dia(-2).split('-').reverse().join('/'), ['Fazer', 'Concluir', 'Cancelar', 'Editar', 'Excluir', 'Gerar documento'], ['Liberar']);
   await esperar(dia(7).split('-').reverse().join('/'), ['Liberar', 'Concluir', 'Cancelar', 'Editar', 'Excluir'], ['Fazer']);                 // eu faço
   await esperar(dia(8).split('-').reverse().join('/'), ['Liberar', 'Concluir', 'Cancelar', 'Editar', 'Excluir'], ['Fazer']);                 // outro faz, mas sou admin
-  await esperar(dia(3).split('-').reverse().join('/'), [], ['Fazer', 'Liberar', 'Concluir', 'Cancelar', 'Editar', 'Excluir', 'Gerar documento']);  // concluído
-  await esperar(dia(4).split('-').reverse().join('/'), [], ['Fazer', 'Liberar', 'Concluir', 'Cancelar', 'Editar', 'Excluir', 'Gerar documento']);  // cancelado
+  // Concluído/cancelado: nenhuma ação sobra (nem "Gerar documento" — regra desta sessão) — o menu "⋮" nem
+  // aparece nesse caso (regra já documentada do próprio MenuAcoes: sem nenhum item visível, some o botão).
+  await expect(linha(page, dia(3).split('-').reverse().join('/')).getByTitle('Mais ações')).toHaveCount(0);
+  await expect(linha(page, dia(4).split('-').reverse().join('/')).getByTitle('Mais ações')).toHaveCount(0);
   await menu(page, dia(-2).split('-').reverse().join('/'));
   await semViolacoes(page, 'menu ⋮ do prazo aberto');
 });

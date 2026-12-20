@@ -54,9 +54,7 @@ const arquivoCertificado = { name: 'certificado-teste.pfx', mimeType: 'applicati
 
 test.describe.configure({ timeout: 150_000 });
 
-let F;
-test.beforeAll(async ({ request }) => {
-  F = await prepararFinanceiro(request);
+test.beforeAll(async () => {
   await criarUsuarioComPermissoes('nfse_autorizado', [['notas_fiscais', null, 'visualizar'], ['notas_fiscais', null, 'cadastrar'], ['financeiro', null, 'visualizar']]);
   await criarUsuarioComPermissoes('nfse_sem_acesso', [['financeiro', null, 'visualizar']]);
 });
@@ -111,7 +109,10 @@ test('@critical Configurações > Nota Fiscal: recusa ativar sem dados fiscais n
   await semViolacoes(page, 'Configurações > Integrações (Nota Fiscal, já configurada)');
 });
 
-test('@critical Permissão e emissão: só quem tem "Notas Fiscais" vê a aba/o botão; "Gerar nota fiscal" só na parcela paga; a nota aparece na lista mesmo quando a emissão falha', async ({ page }) => {
+test('@critical Permissão e emissão: só quem tem "Notas Fiscais" vê a aba/o botão; "Gerar nota fiscal" só na parcela paga; a nota aparece na lista mesmo quando a emissão falha', async ({ page, request }) => {
+  // F não pode vir do beforeAll: o fixture "request" de lá não pode ser reusado dentro de um teste
+  // (regra do Playwright) — prepararFinanceiro() é idempotente, então reaproveita o que já existe.
+  const F = await prepararFinanceiro(request);
   // pré-condição: feature ativada com um certificado de teste válido (o teste anterior já faz isso, mas
   // este teste não pode depender da ordem — garante o estado por conta própria).
   await noBanco(`INSERT INTO configuracoes_integracoes (modulo, ativo, configuracoes) VALUES ('nfse', 1, ?)
