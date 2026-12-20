@@ -89,15 +89,15 @@ export default function NotasFiscais() {
       <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap', marginBottom: 16 }}>
         <div className="form-group" style={{ margin: 0 }}>
           <label className="form-label">De</label>
-          <input type="date" className="form-control" value={de} max={ate || hojeLocal()} onChange={e => setDe(e.target.value)} />
+          <input aria-label="De" type="date" className="form-control" value={de} max={ate || hojeLocal()} onChange={e => setDe(e.target.value)} />
         </div>
         <div className="form-group" style={{ margin: 0 }}>
           <label className="form-label">Até</label>
-          <input type="date" className="form-control" value={ate} min={de || undefined} onChange={e => setAte(e.target.value)} />
+          <input aria-label="Até" type="date" className="form-control" value={ate} min={de || undefined} onChange={e => setAte(e.target.value)} />
         </div>
         <div className="form-group" style={{ margin: 0 }}>
           <label className="form-label">Status</label>
-          <select className="form-control" value={status} onChange={e => setStatus(e.target.value)}>
+          <select aria-label="Status" className="form-control" value={status} onChange={e => setStatus(e.target.value)}>
             <option value="">Todos</option>
             <option value="pendente">Pendente</option>
             <option value="enviando">Enviando</option>
