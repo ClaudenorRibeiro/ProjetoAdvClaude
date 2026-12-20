@@ -90,7 +90,7 @@ test('parcelas: valores em R$ chegam como número e batem com o banco; origem "A
   assert.deepEqual(l.map(x => x.status), ['Pendente', 'Recebida', 'Cancelada', 'Recebida', 'Pendente']);
   assert.equal(l[3].parceiro, 'Parceiro Teste');
   assert.equal(l[3].parceria, 10);
-  assert.equal(l[0].parceria, null);
+  assert.equal(l[0].parceria, 0);   // sem nenhuma parceria, o SQL usa COALESCE(SUM(...),0) — vem 0, não null (ver financeiro_parcelas.js)
   const [{ n }] = await sql('SELECT COUNT(*) n FROM acordo_parcela');
   assert.equal(r.body.dados.total, Number(n));
 });

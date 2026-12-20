@@ -149,20 +149,55 @@ export async function prepararFinanceiro(request) {
   const t = (await login.json()).dados.token;
   const h = { Authorization: `Bearer ${t}` };
   const post = async (rota, data) => { const r = await request.post(`${API}${rota}`, { headers: h, data }); if (!r.ok()) throw new Error(`${rota}: ${r.status()} ${await r.text()}`); return (await r.json()).dados; };
+  const get = async (rota) => (await (await request.get(`${API}${rota}`, { headers: h })).json()).dados;
+  // Vários arquivos de teste chamam prepararFinanceiro() no MESMO banco de teste (um worker só, nada é limpo entre
+  // arquivos) e todos usam os mesmos nomes fixos (ex.: "Banco E2E") — por isso cada criação aqui reaproveita o que
+  // outro arquivo já criou, em vez de tentar criar de novo (o servidor recusaria por nome repetido).
+  const criarOuAchar = async (rotaCriar, data, rotaListar, achar) => {
+    try { return (await post(rotaCriar, data)).id; }
+    catch (e) {
+      if (!/já existe/i.test(e.message)) throw e;
+      const encontrado = (await get(rotaListar)).find(achar);
+      if (!encontrado) throw e;
+      return encontrado.id;
+    }
+  };
   const { conectarBancoTeste } = createRequire(import.meta.url)('../../backend/tests/support/testDatabase');
   const conn = await conectarBancoTeste();
   const F = {};
   try {
-    F.banco = (await post('/financeiro/instituicoes-financeiras', { nome: 'Banco E2E' })).id;
-    F.contaBanco = (await post('/financeiro/contas-escritorio', { nome: 'Conta E2E', tipo: 'bancaria', instituicao_financeira_id: F.banco, agencia: '1', numero: '2', digito: '3', principal: true })).id;
-    F.caixa = (await post('/financeiro/contas-escritorio', { nome: 'Caixa E2E', tipo: 'especie' })).id;
-    F.formaDinheiro = (await post('/financeiro/formas-pagamento', { nome: 'Dinheiro E2E', uso_permitido: 'especie' })).id;
-    F.formaPix = (await post('/financeiro/formas-pagamento', { nome: 'Pix E2E', uso_permitido: 'financeira' })).id;
-    F.cliente = (await conn.execute("INSERT INTO pessoas_fisicas (nome, cpf) VALUES ('Cliente Financeiro E2E', '16899535009')"))[0].insertId;
-    F.parceiro = (await conn.execute("INSERT INTO pessoas_fisicas (nome, cpf) VALUES ('Parceiro Financeiro E2E', '39053344705')"))[0].insertId;
-    await conn.execute("INSERT INTO tbltituloprocautor (proc_id, tipo_pessoa, pessoa_id) VALUES (1, 'fisica', ?)", [F.cliente]);
-    F.contaCliente = (await post(`/financeiro/beneficiario/fisica/${F.cliente}/conta`, { instituicao_financeira_id: F.banco, agencia: '0001', numero: '12345', digito: '6', principal: true })).id;
-    F.contaParceiro = (await post(`/financeiro/beneficiario/fisica/${F.parceiro}/conta`, { instituicao_financeira_id: F.banco, chave_pix: 'parceiro@example.invalid' })).id;
+    F.banco = await criarOuAchar('/financeiro/instituicoes-financeiras', { nome: 'Banco E2E' },
+      '/financeiro/instituicoes-financeiras', b => b.nome === 'Banco E2E');
+    F.contaBanco = await criarOuAchar('/financeiro/contas-escritorio',
+      { nome: 'Conta E2E', tipo: 'bancaria', instituicao_financeira_id: F.banco, agencia: '1', numero: '2', digito: '3', principal: true },
+      '/financeiro/contas-escritorio', c => c.nome === 'Conta E2E');
+    F.caixa = await criarOuAchar('/financeiro/contas-escritorio', { nome: 'Caixa E2E', tipo: 'especie' },
+      '/financeiro/contas-escritorio', c => c.nome === 'Caixa E2E');
+    F.formaDinheiro = await criarOuAchar('/financeiro/formas-pagamento', { nome: 'Dinheiro E2E', uso_permitido: 'especie' },
+      '/financeiro/formas-pagamento', f => f.nome === 'Dinheiro E2E');
+    F.formaPix = await criarOuAchar('/financeiro/formas-pagamento', { nome: 'Pix E2E', uso_permitido: 'financeira' },
+      '/financeiro/formas-pagamento', f => f.nome === 'Pix E2E');
+    const pessoaPorCpf = async (nome, cpf) => {
+      const [existente] = await conn.execute('SELECT id FROM pessoas_fisicas WHERE cpf = ?', [cpf]);
+      if (existente.length) return existente[0].id;
+      return (await conn.execute('INSERT INTO pessoas_fisicas (nome, cpf) VALUES (?, ?)', [nome, cpf]))[0].insertId;
+    };
+    F.cliente = await pessoaPorCpf('Cliente Financeiro E2E', '16899535009');
+    F.parceiro = await pessoaPorCpf('Parceiro Financeiro E2E', '39053344705');
+    const [vinculoExistente] = await conn.execute(
+      "SELECT 1 FROM tbltituloprocautor WHERE proc_id = 1 AND tipo_pessoa = 'fisica' AND pessoa_id = ?", [F.cliente]);
+    if (!vinculoExistente.length) {
+      await conn.execute("INSERT INTO tbltituloprocautor (proc_id, tipo_pessoa, pessoa_id) VALUES (1, 'fisica', ?)", [F.cliente]);
+    }
+    const contaDoBeneficiario = async (pessoaId, dadosConta) => {
+      const existentes = await get(`/financeiro/beneficiario/contas?tipo=fisica&pessoa_id=${pessoaId}`);
+      if (existentes?.length) return existentes[0].id;
+      return (await post(`/financeiro/beneficiario/fisica/${pessoaId}/conta`, dadosConta)).id;
+    };
+    F.contaCliente = await contaDoBeneficiario(F.cliente,
+      { instituicao_financeira_id: F.banco, agencia: '0001', numero: '12345', digito: '6', principal: true });
+    F.contaParceiro = await contaDoBeneficiario(F.parceiro,
+      { instituicao_financeira_id: F.banco, chave_pix: 'parceiro@example.invalid' });
   } finally { await conn.end(); }
   F.token = t; F.cab = h;
   // acordo de 2 parcelas (R$ 1.000 cada), honorário 30%, parceria de 50% do honorário e cliente como beneficiário
