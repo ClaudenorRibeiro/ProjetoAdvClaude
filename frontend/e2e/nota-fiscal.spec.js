@@ -55,8 +55,10 @@ const arquivoCertificado = { name: 'certificado-teste.pfx', mimeType: 'applicati
 test.describe.configure({ timeout: 150_000 });
 
 test.beforeAll(async () => {
-  await criarUsuarioComPermissoes('nfse_autorizado', [['notas_fiscais', null, 'visualizar'], ['notas_fiscais', null, 'cadastrar'], ['financeiro', null, 'visualizar']]);
-  await criarUsuarioComPermissoes('nfse_sem_acesso', [['financeiro', null, 'visualizar']]);
+  // "processos" visualizar é exigido por trás da busca de pasta em Financeiro (GET /processos/pastas) —
+  // sem ela, o campo "Buscar pasta pelo título ou número..." nunca traz sugestão nenhuma.
+  await criarUsuarioComPermissoes('nfse_autorizado', [['notas_fiscais', null, 'visualizar'], ['notas_fiscais', null, 'cadastrar'], ['financeiro', null, 'visualizar'], ['processos', null, 'visualizar']]);
+  await criarUsuarioComPermissoes('nfse_sem_acesso', [['financeiro', null, 'visualizar'], ['processos', null, 'visualizar']]);
 });
 test.afterAll(async () => {
   await noBanco("DELETE FROM configuracoes_integracoes WHERE modulo = 'nfse'");

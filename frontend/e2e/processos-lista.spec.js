@@ -303,10 +303,21 @@ test('@critical Lista de Processos: erro do servidor mostra aviso e a tela não 
   await erroDeTela(page);
   await expect(page.getByPlaceholder(CAMPO_BUSCA)).toBeVisible();                                   // a tela continua utilizável
   await page.unroute('**/api/processos/pastas?**');
-  // Usa o mesmo helper já testado do resto deste arquivo (espera a resposta de verdade, não um tempo fixo):
-  // a tela só busca 350ms depois de parar de digitar, e um tempo fixo pode não bastar numa bateria pesada.
-  await buscar(page, 'LISTA E2E 02');
-  expect(await pastasDasLinhas(page)).toEqual([8102]);
+  // O aviso de erro ainda pode estar na tela (some sozinho em uns segundos) — esperar sumir antes de
+  // mexer no campo de busca de novo, para não competir com ele.
+  await expect(page.locator('.Toastify__toast')).toHaveCount(0, { timeout: 10000 });
+  // Espera a resposta de verdade DESSA busca específica (não qualquer resposta da lista — já falhou 2
+  // vezes com uma espera genérica, trazendo a lista inteira de volta; com o filtro no próprio endereço
+  // da resposta não tem como confundir com uma resposta de outra busca).
+  const resposta = page.waitForResponse(r => r.request().method() === 'GET'
+    && /\/api\/processos\/pastas\?/.test(r.url()) && /busca=LISTA(\+|%20)E2E(\+|%20)02/.test(r.url()));
+  await page.getByPlaceholder(CAMPO_BUSCA).fill('LISTA E2E 02');
+  await aguardarRespostaProcessada(page, await resposta);
+  // Confere com tolerância (tenta de novo até bater ou estourar o tempo): se ainda sobrar alguma
+  // instabilidade de render depois da resposta, isso NÃO esconde um defeito — só evita um falso negativo.
+  await expect(async () => {
+    expect(await pastasDasLinhas(page)).toEqual([8102]);
+  }).toPass({ timeout: 10000 });
 });
 
 test('@critical Lista de Processos em tela pequena (celular): sem rolagem lateral da página e com os controles principais à vista', async ({ page }) => {
