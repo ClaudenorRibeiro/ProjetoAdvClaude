@@ -62,18 +62,24 @@ const { SignedXml } = require('xml-crypto');
 const zlib = require('zlib');
 const https = require('https');
 
-const BASE_HOMOLOGACAO = 'https://sefin.producaorestrita.nfse.gov.br/SefinNacional';
-const BASE_PRODUCAO    = 'https://sefin.nfse.gov.br/SefinNacional';
+// CONFIRMADO em 20/12/2026 contra a tabela oficial do governo (gov.br/nfse >
+// Biblioteca > Documentação Técnica > "APIs - Produção e Produção Restrita"):
+// existem DOIS leiautes rodando em paralelo em Produção — "Ambiente 1" (v1.01,
+// caminho antigo) e "Ambiente 2" (v1.02, caminho "/v2" — é o que este sistema
+// usa, já que o XML da DPS declara versao="1.02"). Essa tabela mostrou que
+// **"Ambiente 2"/v1.02 só existe em Produção — em Homologação (Produção
+// Restrita) só existe a v1.01** (a coluna de Produção Restrita mostra "—" na
+// linha do Ambiente 2, tanto pro SEFIN quanto pro ADN). Isso explica por que
+// o PDF (DANFSe) nunca funcionou em Homologação: não é bug, é que a v1.02 do
+// ADN simplesmente não existe ali — só em Produção. Testar o PDF de verdade
+// só é possível em Produção (não dá pra confirmar 100% até lá).
+const BASE_HOMOLOGACAO = 'https://sefin.producaorestrita.nfse.gov.br/SefinNacional'; // confirmado funcionando (emissão real em 19/12/2026)
+const BASE_PRODUCAO    = 'https://sefin.nfse.gov.br/v2'; // Ambiente 2 · v1.02, confirmado na tabela oficial (era "/SefinNacional", errado p/ v1.02)
 
 // ADN (Ambiente de Dados Nacional) — sistema separado do SEFIN, usado aqui só
-// para baixar o PDF (DANFSe) de uma nota já emitida (GET /danfse/{chaveAcesso}),
-// confirmado no manual oficial "Guia para utilização das API's do ADN" v2.1
-// (23/11/2026), que o usuário baixou e enviou nesta conversa. A base de
-// Homologação está confirmada nesse manual; a de Produção NÃO veio explícita
-// no texto — foi inferida pelo mesmo padrão do SEFIN (sefin.producaorestrita→
-// sefin). Confirme antes de usar em produção.
-const BASE_ADN_HOMOLOGACAO = 'https://adn.producaorestrita.nfse.gov.br';
-const BASE_ADN_PRODUCAO    = 'https://adn.nfse.gov.br'; // inferido, não visto explicitamente no manual
+// para baixar o PDF (DANFSe) de uma nota já emitida (GET /danfse/{chaveAcesso}).
+const BASE_ADN_HOMOLOGACAO = 'https://adn.producaorestrita.nfse.gov.br'; // só tem v1.01 — nossa nota (v1.02) nunca vai aparecer aqui, confirmado
+const BASE_ADN_PRODUCAO    = 'https://adn.nfse.gov.br/v2'; // Ambiente 2 · v1.02, confirmado na tabela oficial (era sem "/v2")
 
 // ------------------------------------------------------------
 // Extrai o certificado + chave privada de um arquivo .pfx (PKCS#12), e a
@@ -376,15 +382,20 @@ async function enviarNfse({ ambiente, certPem, keyPem, dpsXmlGZipB64 }) {
 // (GET /danfse/{chaveAcesso}, confirmado no manual oficial — ver comentário
 // de BASE_ADN_* acima). Usa o mesmo certificado/mTLS já usado para emitir.
 async function baixarDanfse({ ambiente, certPem, keyPem, chaveAcesso }) {
-  const base = ambiente === 'producao' ? BASE_ADN_PRODUCAO : BASE_ADN_HOMOLOGACAO;
+  const producao = ambiente === 'producao';
+  const base = producao ? BASE_ADN_PRODUCAO : BASE_ADN_HOMOLOGACAO;
+  // Homologação (v1.01) tem o agrupamento "/municipios" separado (confirmado
+  // na tabela oficial — mas só serve v1.01; nossa nota v1.02 nunca vai
+  // aparecer ali, testado e confirmado 404 mesmo com o caminho certo). Em
+  // Produção (v1.02/"Ambiente 2"), a tabela oficial só mostra UM swagger
+  // (".../v2/docs/index", sem ".../municipios/" separado) — por isso aqui o
+  // caminho vai direto na raiz, sem esse prefixo. NÃO TESTADO AINDA de
+  // verdade (só é possível testar em Produção) — reconfirme se der 404.
+  const caminho = producao ? '/danfse' : '/municipios/danfse';
 
   return new Promise((resolve, reject) => {
     const req = https.request(
-      // Prefixo "/municipios" — inferido (não confirmado explicitamente no
-      // manual): a única URL completa que o manual mostra é o Swagger em
-      // ".../municipios/docs/..."; sem o prefixo, o governo devolveu 404
-      // numa tentativa real (19/12/2026). Reconfirme se voltar a dar 404.
-      `${base}/municipios/danfse/${encodeURIComponent(chaveAcesso)}`,
+      `${base}${caminho}/${encodeURIComponent(chaveAcesso)}`,
       { method: 'GET', cert: certPem, key: keyPem, timeout: 30000 },
       (res) => {
         const pedacos = [];
