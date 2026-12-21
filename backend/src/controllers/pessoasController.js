@@ -332,8 +332,13 @@ async function listarFisicas(req, res) {
     // No modo "escolher pessoa", quem COMEÇA pelo que foi digitado vem primeiro: digitando
     // "maria" as "Maria ..." aparecem antes de "Ana Maria ...". Fora desse modo, nada muda.
     // O parâmetro extra entra SÓ nesta consulta (o COUNT abaixo não tem ORDER BY).
+    // Cabeçalho clicável da tela (Nome / Qtde Proc): só vale fora do modo "escolher pessoa"
+    // (lá a relevância da busca manda).
+    const ordenacoesFisica = { nome: 'pf.nome', qtde_proc: 'qtde_proc' };
+    const { ordenar, direcao } = req.query;
     const ordem = (modoSelecao && busca) ? 'ORDER BY (pf.nome LIKE ?) DESC, pf.nome ASC'
-                                         : 'ORDER BY pf.nome ASC';
+      : (ordenacoesFisica[ordenar] && (direcao === 'ASC' || direcao === 'DESC')) ? `ORDER BY ${ordenacoesFisica[ordenar]} ${direcao}`
+      : 'ORDER BY pf.nome ASC';
     const paramsOrdem = (modoSelecao && busca) ? [padroesDeBusca(busca).inicio] : [];
 
     // Nota: LIMIT e OFFSET são inseridos diretamente na query (já sanitizados por paginacao())
@@ -1457,8 +1462,12 @@ async function listarJuridicas(req, res) {
     }
 
     // Quem COMEÇA pelo termo primeiro, só no modo "escolher empresa" — ver listarFisicas.
+    // Cabeçalho clicável da tela (Razão Social / Qtde Proc) — ver listarFisicas.
+    const ordenacoesJuridica = { razao_social: 'pj.razao_social', qtde_proc: 'qtde_proc' };
+    const { ordenar, direcao } = req.query;
     const ordem = (modoSelecao && busca) ? 'ORDER BY (pj.razao_social LIKE ?) DESC, pj.razao_social ASC'
-                                         : 'ORDER BY pj.razao_social ASC';
+      : (ordenacoesJuridica[ordenar] && (direcao === 'ASC' || direcao === 'DESC')) ? `ORDER BY ${ordenacoesJuridica[ordenar]} ${direcao}`
+      : 'ORDER BY pj.razao_social ASC';
     const paramsOrdem = (modoSelecao && busca) ? [padroesDeBusca(busca).inicio] : [];
 
     // Nota: LIMIT e OFFSET inseridos diretamente (sanitizados por paginacao() — MySQL 8 não aceita ? em LIMIT/OFFSET)

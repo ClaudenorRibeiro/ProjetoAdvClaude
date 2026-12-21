@@ -58,6 +58,7 @@ export default function Pessoas() {
   const [busca, setBusca]         = useState('');       // termo já aplicado (usado na consulta)
   const [buscaInput, setBuscaInput] = useState('');     // texto digitado na caixa (instantâneo)
   const [pagina, setPagina]       = useState(1);
+  const [ordenacao, setOrdenacao] = useState({ campo: '', direcao: '' }); // cabeçalho clicável (Nome/Razão Social, Qtde Proc)
   const [carregando, setCarregando] = useState(false);
   const [modalAberto, setModalAberto] = useState(false);
   const [pessoaSelecionada, setPessoaSelecionada] = useState(null);
@@ -155,14 +156,25 @@ export default function Pessoas() {
     setCarregando(true);
     try {
       const fn = aba === 'fisicas' ? pessoasAPI.listarFisicas : pessoasAPI.listarJuridicas;
-      const { data } = await fn({ busca, pagina, limite: LIMITE, etiquetaEscritorio: filtroEsc || undefined });
+      const { data } = await fn({
+        busca, pagina, limite: LIMITE, etiquetaEscritorio: filtroEsc || undefined,
+        ordenar: ordenacao.campo, direcao: ordenacao.direcao,
+      });
       if (data.ok) {
         setLista(data.dados.registros);
         setTotal(data.dados.total);
       }
     } catch { toast.error('Erro ao carregar pessoas'); }
     finally { setCarregando(false); }
-  }, [aba, busca, pagina, filtroEsc]);
+  }, [aba, busca, pagina, filtroEsc, ordenacao]);
+
+  // Clique no cabeçalho da coluna: 1º clique ordena crescente, 2º decrescente, 3º volta à ordem padrão.
+  function alternarOrdenacao(campo) {
+    setOrdenacao(atual => atual.campo !== campo
+      ? { campo, direcao: 'ASC' }
+      : atual.direcao === 'ASC' ? { campo, direcao: 'DESC' }
+        : { campo: '', direcao: '' });
+  }
 
   useEffect(() => { carregar(); }, [carregar]);
 
@@ -258,10 +270,10 @@ export default function Pessoas() {
     <div>
       {/* Abas */}
       <div className="abas" style={{display:'flex',gap:'8px',marginBottom:'16px'}}>
-        <button className={`btn ${aba==='fisicas'?'btn-primary':'btn-outline'}`} onClick={() => { setAba('fisicas'); setPagina(1); sairModoUnificar(); }}>
+        <button className={`btn ${aba==='fisicas'?'btn-primary':'btn-outline'}`} onClick={() => { setAba('fisicas'); setPagina(1); setOrdenacao({ campo: '', direcao: '' }); sairModoUnificar(); }}>
           Pessoas Físicas
         </button>
-        <button className={`btn ${aba==='juridicas'?'btn-primary':'btn-outline'}`} onClick={() => { setAba('juridicas'); setPagina(1); sairModoUnificar(); }}>
+        <button className={`btn ${aba==='juridicas'?'btn-primary':'btn-outline'}`} onClick={() => { setAba('juridicas'); setPagina(1); setOrdenacao({ campo: '', direcao: '' }); sairModoUnificar(); }}>
           Pessoas Jurídicas
         </button>
       </div>
@@ -319,14 +331,16 @@ export default function Pessoas() {
                 onCopiarMultiplos={abrirCopiarMultiplos} onCopiarEmailMultiplos={abrirCopiarEmailMultiplos}
                 catEscritorio={catEscritorio} podeEtiquetar={podeEtiquetarPessoa} onEtiquetar={marcarEtqEsc}
                 modulo={moduloMarcarPessoa} onAbrirHistorico={setHistoricoEtiquetaAberto}
-                modoUnificar={modoUnificar} selecionados={selUnificar} onToggleSel={toggleSelUnificar} />
+                modoUnificar={modoUnificar} selecionados={selUnificar} onToggleSel={toggleSelUnificar}
+                ordenacao={ordenacao} onOrdenar={alternarOrdenacao} />
             ) : (
               <TabelaJuridicas lista={lista} onEditar={abrirEdicao} onVerDetalhes={abrirDetalhes} onExcluir={pedirConfirmacaoExclusao}
                 onVerProcessos={abrirProcessos} onAnotacoes={abrirAnotacoes}
                 onEnviarEmail={abrirEnviarEmail} onEnviarZap={abrirEnviarZap} onCopiarMultiplos={abrirCopiarMultiplos} onCopiarEmailMultiplos={abrirCopiarEmailMultiplos}
                 catEscritorio={catEscritorio} podeEtiquetar={podeEtiquetarPessoa} onEtiquetar={marcarEtqEsc}
                 modulo={moduloMarcarPessoa} onAbrirHistorico={setHistoricoEtiquetaAberto}
-                modoUnificar={modoUnificar} selecionados={selUnificar} onToggleSel={toggleSelUnificar} />
+                modoUnificar={modoUnificar} selecionados={selUnificar} onToggleSel={toggleSelUnificar}
+                ordenacao={ordenacao} onOrdenar={alternarOrdenacao} />
             )}
             {lista.length === 0 && <p className="lista-vazia">Nenhum registro encontrado</p>}
           </div>
@@ -1397,7 +1411,15 @@ function CelulaQtdeProc({ qtde, onClick }) {
   );
 }
 
-function TabelaFisicas({ lista, onEditar, onVerDetalhes, onExcluir, onVerProcessos, onAnotacoes, onEnviarEmail, onEnviarZap, onEnviarSMS, smsAtivo, onCopiarMultiplos, onCopiarEmailMultiplos, catEscritorio = [], podeEtiquetar = false, onEtiquetar, modulo = 'pessoas_fisicas', onAbrirHistorico, modoUnificar, selecionados = [], onToggleSel }) {
+// Cabeçalho de coluna clicável: 1º clique ordena crescente (▲), 2º decrescente (▼), 3º volta à ordem padrão.
+function CabecalhoOrdenavel({ campo, ordenacao, onOrdenar, children, style }) {
+  const ativo = ordenacao?.campo === campo;
+  const indicacao = ativo ? (ordenacao.direcao === 'ASC' ? ' ▲' : ' ▼') : '';
+  return <th onClick={() => onOrdenar(campo)} title="Clique para ordenar: crescente, decrescente e ordem padrão"
+    style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap', ...style }}>{children}{indicacao}</th>;
+}
+
+function TabelaFisicas({ lista, onEditar, onVerDetalhes, onExcluir, onVerProcessos, onAnotacoes, onEnviarEmail, onEnviarZap, onEnviarSMS, smsAtivo, onCopiarMultiplos, onCopiarEmailMultiplos, catEscritorio = [], podeEtiquetar = false, onEtiquetar, modulo = 'pessoas_fisicas', onAbrirHistorico, modoUnificar, selecionados = [], onToggleSel, ordenacao, onOrdenar }) {
   const { temPermissao } = useAuth();
   const estaSel = (id) => selecionados.some(x => x.id === id);
   return (
@@ -1405,7 +1427,10 @@ function TabelaFisicas({ lista, onEditar, onVerDetalhes, onExcluir, onVerProcess
       <thead>
         <tr>
           {modoUnificar && <th style={{width:'34px'}}></th>}
-          <th>Nome</th><th>CPF</th><th>Telefone</th><th>E-mail</th><th style={{textAlign:'center'}}>Qtde Proc</th><th style={{textAlign:'center'}}>Etiq. Escrit.</th><th>Ações</th>
+          <CabecalhoOrdenavel campo="nome" ordenacao={ordenacao} onOrdenar={onOrdenar}>Nome</CabecalhoOrdenavel>
+          <th>CPF</th><th>Telefone</th><th>E-mail</th>
+          <CabecalhoOrdenavel campo="qtde_proc" ordenacao={ordenacao} onOrdenar={onOrdenar} style={{textAlign:'center'}}>Qtde Proc</CabecalhoOrdenavel>
+          <th style={{textAlign:'center'}}>Etiq. Escrit.</th><th>Ações</th>
         </tr>
       </thead>
       <tbody>
@@ -1457,7 +1482,7 @@ function TabelaFisicas({ lista, onEditar, onVerDetalhes, onExcluir, onVerProcess
 }
 
 // Tabela de pessoas jurídicas
-function TabelaJuridicas({ lista, onEditar, onVerDetalhes, onExcluir, onVerProcessos, onAnotacoes, onEnviarEmail, onEnviarZap, onCopiarMultiplos, onCopiarEmailMultiplos, catEscritorio = [], podeEtiquetar = false, onEtiquetar, modulo = 'pessoas_juridicas', onAbrirHistorico, modoUnificar, selecionados = [], onToggleSel }) {
+function TabelaJuridicas({ lista, onEditar, onVerDetalhes, onExcluir, onVerProcessos, onAnotacoes, onEnviarEmail, onEnviarZap, onCopiarMultiplos, onCopiarEmailMultiplos, catEscritorio = [], podeEtiquetar = false, onEtiquetar, modulo = 'pessoas_juridicas', onAbrirHistorico, modoUnificar, selecionados = [], onToggleSel, ordenacao, onOrdenar }) {
   const { temPermissao } = useAuth();
   const estaSel = (id) => selecionados.some(x => x.id === id);
   return (
@@ -1465,7 +1490,10 @@ function TabelaJuridicas({ lista, onEditar, onVerDetalhes, onExcluir, onVerProce
       <thead>
         <tr>
           {modoUnificar && <th style={{width:'34px'}}></th>}
-          <th>Razão Social</th><th>Nome Fantasia</th><th>CNPJ</th><th>Telefone</th><th style={{textAlign:'center'}}>Qtde Proc</th><th style={{textAlign:'center'}}>Etiq. Escrit.</th><th>Ações</th>
+          <CabecalhoOrdenavel campo="razao_social" ordenacao={ordenacao} onOrdenar={onOrdenar}>Razão Social</CabecalhoOrdenavel>
+          <th>Nome Fantasia</th><th>CNPJ</th><th>Telefone</th>
+          <CabecalhoOrdenavel campo="qtde_proc" ordenacao={ordenacao} onOrdenar={onOrdenar} style={{textAlign:'center'}}>Qtde Proc</CabecalhoOrdenavel>
+          <th style={{textAlign:'center'}}>Etiq. Escrit.</th><th>Ações</th>
         </tr>
       </thead>
       <tbody>

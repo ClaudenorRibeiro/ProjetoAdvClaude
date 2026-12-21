@@ -577,3 +577,32 @@ Pedido do usuário: depois de receber uma parcela/multa, poder gerar a nota fisc
 
 - **Lista de Processos — causa raiz real, CONFIRMADA lendo o `trace.zip` junto com o usuário (achado real de produção, 21/12/2026) — BUG ANTIGO, não é defeito desta sessão:** no Trace Viewer do Windows (aba Network), a URL da requisição estava certa (`busca=LISTA+E2E+02&pagina=1&limite=20`) e a resposta do servidor trouxe `"total": 28` (a lista TODA, sem filtro nenhum) em vez de só a pasta 8102. Causa: em `processosController.js` (`listarPastas`), a busca também tenta ler o texto digitado como CPF/telefone/nº de processo SEM FORMATAÇÃO, extraindo todo dígito que aparecer EM QUALQUER LUGAR do texto (`busca.replace(/\D/g, '')`) — sem nenhuma trava exigindo que o texto seja TODO numérico primeiro. Para "LISTA E2E 02", isso extraiu "202" (o "2" de dentro de "E2E" + o "02" do final) — e "202" é substring de "2026" (o ANO), que aparece no número de TODOS os processos. Resultado: a busca batia com qualquer processo de 2026, ignorando o filtro de título. Por isso só "LISTA E2E 02" falhava (e não "07/10/12/13" — os dígitos extraídos deles não batem por acaso com nada). **Risco real, não só de teste:** qualquer busca de texto livre com algum dígito embutido (nome de cliente com data, "Processo 2024" etc.) pode sofrer o mesmo problema em produção. O sistema já tem a trava CERTA em dois outros lugares (`pessoasController.js` linha ~207 e `utils/buscaFrase.js` linha ~50): só tratar como busca numérica quando o texto inteiro digitado é feito só de dígitos/espaço/pontuação (regex `/^[\d\s().\-/+]+$/`), nunca quando tem letra misturada — só faltava essa trava em `processosController.js`. **Corrigido:** adicionada a mesma trava (`buscaSoNumerica`) antes de montar o `bD` (versão só-dígitos). **Confirmado na bateria seguinte (21/12/2026): passou — "LISTA E2E 02" voltou a trazer só a pasta 8102, e a Nota Fiscal também passou (2ª vez seguida). Bateria completa: backend 631/631, e2e 340/340, 12/12 etapas — TUDO PASSOU.**
   - **Levar ao Claude do SaaS (pedido explícito do usuário):** este é um bug de lógica de busca que pode existir igual no SaaS, se o código de busca de processos/pastas de lá tiver o mesmo padrão (extrair dígitos do texto inteiro sem exigir que o texto seja só numérico). Vale conferir lá a função equivalente a `listarPastas`/busca de pastas e aplicar a mesma trava, se o problema existir.
+
+## 15. Ordenação clicável no cabeçalho das tabelas (Pessoas — 1ª de 6 telas pedidas) — 21/12/2026
+
+Pedido do usuário: replicar nas listas de Pessoas, Processos, Prazos, Tarefas, Perícias e
+Pendências de Documentos o mesmo recurso que já existia em Audiências — clicar no cabeçalho
+da coluna ordena a lista (1º clique crescente ▲, 2º decrescente ▼, 3º volta à ordem padrão),
+com o servidor devolvendo os dados já na ordem certa (não é só client-side).
+
+**Feito nesta sessão: só a tela de Pessoas** (as outras 5 ficam para sessões seguintes, uma de
+cada vez, por pedido do usuário — "uma tela por vez").
+
+- Colunas escolhidas (com a concordância do usuário, não todas as colunas — CPF/CNPJ/Telefone/
+  E-mail e "Etiq. Escrit." ficaram de fora por não terem utilidade real de ordenação): **Nome** e
+  **Qtde Proc** na aba Pessoas Físicas; **Razão Social** e **Qtde Proc** na aba Pessoas Jurídicas.
+- Backend (`pessoasController.js`, `listarFisicas`/`listarJuridicas`): acrescentado um mapa de
+  colunas permitidas (`ordenacoesFisica`/`ordenacoesJuridica`) e leitura de `req.query.ordenar`/
+  `direcao`, só aplicados fora do modo "escolher pessoa/empresa" (lá continua valendo a ordem de
+  relevância da busca, que já existia). Mesmo padrão já usado em `audienciasController.js`.
+- Frontend (`Pessoas.js`): reaproveitado o componente `CabecalhoOrdenavel` (igual ao de
+  `Audiencias.js`), estado `ordenacao` novo, passado ao `carregar()` e resetado ao trocar de aba
+  (Física ↔ Jurídica usam colunas diferentes). Confirmado que os testes e2e existentes
+  (`pessoas-lista.spec.js`) continuam batendo com o texto exato dos cabeçalhos (a setinha só
+  aparece quando a coluna está ativa, texto padrão continua igual).
+- Verificado: `node --check` no backend, `vite build` e `check-nomes-indefinidos.mjs` sem erro.
+  Não rodei a bateria completa (não há MySQL neste ambiente) — pendente o usuário confirmar na
+  próxima bateria do Windows.
+- **Levar ao Claude do SaaS (pedido do usuário):** esse recurso (ordenação clicável no cabeçalho)
+  é um padrão de UX que pode valer a pena replicar lá também, se as listas do SaaS ainda não
+  tiverem isso.
