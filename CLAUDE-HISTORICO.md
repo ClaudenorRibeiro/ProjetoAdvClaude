@@ -721,3 +721,18 @@ Pendências de Documentos) ficam para sessões seguintes, uma de cada vez, por p
 - **Levar ao Claude do SaaS (pedido do usuário):** esse recurso (ordenação clicável no cabeçalho)
   é um padrão de UX que pode valer a pena replicar lá também, se as listas do SaaS ainda não
   tiverem isso.
+
+- **Bateria completa no Windows (21/12/2026) achou 1 falha real, causada pelo ícone ⇅ — corrigida
+  (21/12/2026):** rodada completa deu 630/631 backend + 11/12 etapas; a única falha foi em
+  `processos-lista.spec.js` (teste que confere o nome EXATO de cada coluna com
+  `getByRole('columnheader', { name: 'Pasta', exact: true })`). Causa raiz: o ícone `⇅`/`▲`/`▼`
+  foi implementado como CSS puro (`::after`, não texto) justamente para não alterar o `textContent`
+  do cabeçalho — mas o Chrome (motor do Playwright) **inclui o conteúdo do `::after` no "nome
+  acessível" do elemento** quando ele não tem `aria-label` explícito. Ou seja, o cabeçalho "Pasta"
+  passou a ter nome acessível "Pasta ⇅", quebrando a checagem com `exact: true` — mesmo sem o texto
+  visível ter mudado. Corrigido no componente compartilhado (`CabecalhoOrdenavel.js`): adicionado
+  `aria-label={children}` (quando `children` é string, que é o caso em todos os usos) — o navegador
+  passa a usar esse rótulo explícito, ignorando o `::after` no cálculo do nome acessível. Corrige a
+  causa de raiz pra TODAS as telas de uma vez (Audiências, Pessoas, Processos, Prazos, Tarefas,
+  Perícias, Pendências de Documentos, Publicações), sem precisar tocar em nenhum teste. Verificado
+  com `vite build` (ok) — bateria completa ainda não rerrodada pelo usuário depois dessa correção.
