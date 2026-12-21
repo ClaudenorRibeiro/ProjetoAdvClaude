@@ -758,3 +758,77 @@ Pendências de Documentos) ficam para sessões seguintes, uma de cada vez, por p
 - **REGRA NOVA (permanente, já incluída no `CLAUDE.md` seção 7):** toda novidade no sistema
   precisa ter teste na bateria — a IA cria esse teste junto da mudança, sem esperar o usuário
   pedir ou lembrar.
+
+## 16. Auditoria dos últimos 30 dias (21/12/2026) — fechando todas as lacunas de teste
+
+A pedido do usuário ("quero saber se tudo que fizemos nos ultimo 30 dias, existe um teste
+dedicado na bateria completa?"), foi feita uma auditoria commit a commit (21/11 a 21/12/2026),
+conferindo não só "o teste passa" mas se existe um teste que exercita de fato o comportamento.
+Achado mais sério: a feature de **múltiplos parceiros por acordo** (a maior do mês, ~1.500
+linhas) só tinha testes com 1 parceiro — nunca 2 ao mesmo tempo, que é o propósito da feature.
+Lista completa do que foi corrigido, nesta ordem (parceiros primeiro, como pedido):
+
+- **`backend/tests/integration/financeiro-completo.integration.test.js`** — 3 testes novos:
+  - **2 parceiros na MESMA parcela** (um por percentual, outro por valor fixo): confere que a
+    soma de VÁRIOS parceiros (não só um) é travada no honorário; que repassar um não afeta o
+    outro (parcela continua em "repasses pendentes" enquanto falta o segundo); que os dois
+    aparecem separados em "parcerias_pendentes"/"parcerias_feitas"; e que desfazer o repasse de
+    um não mexe no do outro.
+  - **"Quitar tudo" (`PUT /financeiro/acordo/:id/quitar-tudo`) — não tinha NENHUM teste até
+    agora.** Cobre: recusa se faltar a conta de qualquer parceiro envolvido em qualquer parcela
+    (nada é gravado, tudo ou nada); quita várias parcelas de uma vez; repassa ao cliente (uma
+    saída por parcela) e a cada parceiro diferente, agrupando por pessoa mesmo que ela apareça em
+    mais de uma parcela (uma saída por parcela, nunca juntada numa só); acordo já quitado recusa
+    nova chamada.
+  - **Intervalo das parcelas (mensal/quinzenal/semanal) + réus marcados no acordo** — nenhum dos
+    dois tinha teste. Cobre a prévia (datas quinzenais de 15 em 15 dias corridos, semanais sempre
+    no mesmo dia da semana escolhido), validações (tipo de intervalo inválido, semanal sem
+    escolher o dia), e que intervalo/réus ficam gravados ao criar, voltam ao buscar, e são
+    SUBSTITUÍDOS (não somados) ao editar. Réu repetido na lista só entra uma vez; tipo de réu
+    inválido é recusado sem gravar nada.
+- **`backend/tests/integration/audiencias.integration.test.js`** — novo teste pro item
+  "Perícia" dentro da Ata de Audiência (não tinha NENHUM teste): exige o tipo da perícia; perícia
+  com data exige um local (aguardando data dispensa); só pode ter UM local (não dois réus
+  marcados ao mesmo tempo); testa os dois jeitos de "copiar o local": endereço do PERITO
+  (perito_id + os campos de endereço preenchidos, como a tela "Endereço do perito" manda) e
+  endereço do RÉU (`locais_reus`, grava o vínculo em `pericia_local_reu`).
+- **`frontend/src/utils/filtroDataDeEmpurraAte.test.js` (ARQUIVO NOVO)** — o filtro "Vencimento
+  de" empurrando o "Até" junto (Prazos, Tarefas, Perícias e as abas Prazos/Tarefas dentro da
+  Pasta) não tinha nenhum teste. Segue o padrão já usado no projeto para essas telas-gigantes
+  (teste lendo o código-fonte e conferindo o trecho exato — como `Processos.statusEncerra.test.js`
+  já fazia), já que renderizar essas telas inteiras em teste exigiria mockar demais.
+- **`frontend/src/components/VaraInfo.test.js` (ARQUIVO NOVO)** — o "ℹ️" com telefone/e-mail/
+  endereço da vara nunca tinha teste algum. Este é um componente pequeno e isolado, então o teste
+  RENDERIZA de verdade (Testing Library): sem `varaId` não vira botão; clique busca e mostra
+  endereço/telefone/e-mail (CEP formatado); clicar duas vezes na mesma vara usa o cache (só 1
+  chamada à API); erro do servidor mostra aviso sem quebrar; ESC fecha e devolve o foco; vara sem
+  nenhum dado de contato não mostra bloco vazio.
+- **Nota Fiscal — 3 pontos sem teste, agora cobertos:**
+  - **SQL que travava toda emissão** (`FOR UPDATE` depois do `LIMIT`, corrigido em 19/12): já
+    fica coberto de verdade pelo teste existente de "emitir" (ele passa pelo mesmo caminho com
+    `paraTravar=true`) — não precisou de teste novo, só confirmar que o caminho já é exercitado.
+  - **Guardar a resposta de erro do governo INTEIRA** (não um campo adivinhado): novo teste em
+    `notas-fiscais.integration.test.js` que troca `nfseService.enviarNfse` por uma função de
+    mentira (sem precisar de rede/certificado real) devolvendo recusa como objeto e como texto
+    puro — confere que a mensagem gravada traz a resposta inteira dos dois jeitos — e também testa
+    o caminho de SUCESSO mockado (não quebrou o caminho feliz).
+  - **Endereço do DANFSe (PDF) em Homologação x Produção** — a lógica de montar a URL estava
+    dentro da função que já faz a chamada de rede (`baixarDanfse`), impossível de testar sem
+    certificado/rede reais. Extraído em `urlDanfse(ambiente, chaveAcesso)` (função pura, mesmo
+    comportamento, só separada) e testada em `nfse-service.test.js`: Homologação usa
+    `/municipios/danfse` (só serve v1.01), Produção vai direto em `/v2/danfse` (v1.02, tabela
+    oficial), ambiente desconhecido cai em Homologação (nunca em Produção por engano), e a chave
+    de acesso é escapada na URL.
+- **Dois achados "indiretos" do audit, reforçados com teste próprio (mesmo já protegidos pelo
+  teste geral de acessibilidade/pela tela passar):**
+  - `frontend/src/pages/Financeiro/NotasFiscais.acessibilidade.test.js` (ARQUIVO NOVO): confere
+    os 3 `aria-label` (De/Até/Status) que faltavam.
+  - `frontend/src/pages/Configuracoes/Integracoes.erroReal.test.js` (ARQUIVO NOVO): confere que
+    `salvarModulo()` usa `err.response?.data?.mensagem` (não um catch mudo que sempre mostra "Erro
+    ao salvar").
+- **Verificação:** backend — 176/176 testes rápidos (unit + contratos), `node --check` em todos
+  os arquivos tocados, app carrega. Frontend — 239/239 testes (vitest, 40 arquivos, incluindo os 4
+  novos), `vite build` limpo, `check-nomes-indefinidos` limpo. **Os testes de integração contra
+  MySQL real (financeiro, audiências, notas fiscais) não puderam ser EXECUTADOS neste ambiente
+  (sem MySQL aqui) — só a sintaxe foi conferida; ficam pendentes da próxima bateria completa do
+  usuário.**

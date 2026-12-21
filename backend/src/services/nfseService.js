@@ -381,7 +381,8 @@ async function enviarNfse({ ambiente, certPem, keyPem, dpsXmlGZipB64 }) {
 // Baixa o PDF (DANFSe) já pronto de uma nota já emitida, via ADN do governo
 // (GET /danfse/{chaveAcesso}, confirmado no manual oficial — ver comentário
 // de BASE_ADN_* acima). Usa o mesmo certificado/mTLS já usado para emitir.
-async function baixarDanfse({ ambiente, certPem, keyPem, chaveAcesso }) {
+// Monta a URL do DANFSe (separado só para poder ser testado sem precisar de rede/certificado real).
+function urlDanfse(ambiente, chaveAcesso) {
   const producao = ambiente === 'producao';
   const base = producao ? BASE_ADN_PRODUCAO : BASE_ADN_HOMOLOGACAO;
   // Homologação (v1.01) tem o agrupamento "/municipios" separado (confirmado
@@ -392,10 +393,13 @@ async function baixarDanfse({ ambiente, certPem, keyPem, chaveAcesso }) {
   // caminho vai direto na raiz, sem esse prefixo. NÃO TESTADO AINDA de
   // verdade (só é possível testar em Produção) — reconfirme se der 404.
   const caminho = producao ? '/danfse' : '/municipios/danfse';
+  return `${base}${caminho}/${encodeURIComponent(chaveAcesso)}`;
+}
 
+async function baixarDanfse({ ambiente, certPem, keyPem, chaveAcesso }) {
   return new Promise((resolve, reject) => {
     const req = https.request(
-      `${base}${caminho}/${encodeURIComponent(chaveAcesso)}`,
+      urlDanfse(ambiente, chaveAcesso),
       { method: 'GET', cert: certPem, key: keyPem, timeout: 30000 },
       (res) => {
         const pedacos = [];
@@ -431,6 +435,7 @@ module.exports = {
   extrairNumeroNfse,
   enviarNfse,
   baixarDanfse,
+  urlDanfse,
   classificarErro,
   formatarDataHoraLocalSp,
 };

@@ -72,6 +72,7 @@ test.before(async () => {
   F.formaFinanceira = (await sql("INSERT INTO forma_pagamento (nome, uso_permitido) VALUES ('Transferência bancária', 'financeira')")).insertId;
   F.clienteId = (await sql("INSERT INTO pessoas_fisicas (nome, cpf) VALUES ('Cliente Beneficiário', '52998224725')")).insertId;
   F.parceiroId = (await sql("INSERT INTO pessoas_fisicas (nome, cpf) VALUES ('Parceiro Advogado', '11144477735')")).insertId;
+  F.parceiro2Id = (await sql("INSERT INTO pessoas_fisicas (nome, cpf) VALUES ('Segundo Parceiro', '93541134780')")).insertId;
   F.semCpfId = (await sql("INSERT INTO pessoas_fisicas (nome) VALUES ('Pessoa Sem Documento')")).insertId;
   await sql("INSERT INTO tbltituloprocautor (proc_id, tipo_pessoa, pessoa_id) VALUES (1, 'fisica', ?)", [F.clienteId]);
   await sql("INSERT INTO tbltituloprocreu (proc_id, tipo_pessoa, pessoa_id) VALUES (1, 'fisica', ?)", [F.semCpfId]);
@@ -82,6 +83,8 @@ test.before(async () => {
   assert.equal(c1.status, 201, JSON.stringify(c1.body)); F.contaClienteId = c1.body.dados.id;
   const c2 = await api().post(`/api/financeiro/beneficiario/fisica/${F.parceiroId}/conta`).send({ instituicao_financeira_id: F.banco, chave_pix: 'parceiro@example.invalid' });
   assert.equal(c2.status, 201, JSON.stringify(c2.body)); F.contaParceiroId = c2.body.dados.id;
+  const c3 = await api().post(`/api/financeiro/beneficiario/fisica/${F.parceiro2Id}/conta`).send({ instituicao_financeira_id: F.banco, chave_pix: 'parceiro2@example.invalid' });
+  assert.equal(c3.status, 201, JSON.stringify(c3.body)); F.contaParceiro2Id = c3.body.dados.id;
 });
 test.after(async () => pool.end());
 
@@ -195,6 +198,67 @@ test('acordo: prévia divide o total (última parcela absorve os centavos), venc
   assert.match(msg(await api().post('/api/financeiro/acordo/previa').send({ valor_total: 0, qtd_parcelas: 2, data_primeira: '2026-01-05' })), /maior que zero/);
   assert.match(msg(await api().post('/api/financeiro/acordo/previa').send({ valor_total: 10, qtd_parcelas: 0, data_primeira: '2026-01-05' })), /Quantidade de parcelas/);
   assert.match(msg(await api().post('/api/financeiro/acordo/previa').send({ valor_total: 10, qtd_parcelas: 2 })), /Data da primeira parcela/);
+});
+
+test('acordo: intervalo das parcelas (mensal padrão, quinzenal, semanal) na prévia; gravado e devolvido ao criar/buscar; réus marcados', async () => {
+  const basePrevia = { valor_total: 300, qtd_parcelas: 3, data_primeira: '2026-01-05' };
+  const vencs = (r) => r.body.dados.parcelas.map(p => p.vencimento);
+
+  // quinzenal: 15 em 15 dias corridos (sem cair em dia útil "fixo" fora da pequena janela do calendário de teste)
+  const quinzenal = await api().post('/api/financeiro/acordo/previa').send({ ...basePrevia, intervalo_tipo: 'quinzenal' });
+  assert.equal(quinzenal.status, 200, JSON.stringify(quinzenal.body));
+  assert.deepEqual(vencs(quinzenal), ['2026-01-05', '2026-01-20', '2026-02-04']);
+
+  // semanal: sempre no mesmo dia da semana escolhido (3 = quarta-feira)
+  const semanal = await api().post('/api/financeiro/acordo/previa').send({ ...basePrevia, intervalo_tipo: 'semanal', intervalo_dia_semana: 3 });
+  assert.equal(semanal.status, 200, JSON.stringify(semanal.body));
+  assert.deepEqual(vencs(semanal), ['2026-01-07', '2026-01-14', '2026-01-21']);
+
+  // validações: tipo inválido, e semanal sem informar o dia da semana
+  assert.match(msg(await api().post('/api/financeiro/acordo/previa').send({ ...basePrevia, intervalo_tipo: 'anual' })), /Intervalo das parcelas inválido/);
+  assert.match(msg(await api().post('/api/financeiro/acordo/previa').send({ ...basePrevia, intervalo_tipo: 'semanal' })), /Escolha o dia da semana/);
+  assert.match(msg(await api().post('/api/financeiro/acordo/previa').send({ ...basePrevia, intervalo_tipo: 'semanal', intervalo_dia_semana: 0 })), /Escolha o dia da semana/);   // domingo não vale
+
+  // sem informar intervalo_tipo, continua mensal (padrão de sempre)
+  const padrao = await api().post('/api/financeiro/acordo/previa').send(basePrevia);
+  assert.match(vencs(padrao)[1], /^2026-02-/);
+
+  // ao CRIAR o acordo: intervalo e réus marcados ficam gravados e voltam ao buscar
+  const criado = await api().post('/api/financeiro/processo/1/acordo').send({
+    descricao: 'Acordo quinzenal com réus marcados', valor_total: 300, qtd_parcelas: 3, data_primeira: '2026-01-05',
+    intervalo_tipo: 'quinzenal',
+    reus: [{ tipo: 'fisica', pessoa_id: F.semCpfId }, { tipo: 'fisica', pessoa_id: F.semCpfId }],   // repetido: só entra uma vez
+    parcelas: [
+      { numero: 1, vencimento: '2026-01-05', valor_bruto: 100 }, { numero: 2, vencimento: '2026-01-20', valor_bruto: 100 }, { numero: 3, vencimento: '2026-02-04', valor_bruto: 100 },
+    ],
+  });
+  assert.equal(criado.status, 201, JSON.stringify(criado.body));
+  const acordoId = criado.body.dados.id;
+  const gravado = await um('SELECT intervalo_tipo, intervalo_dia_semana FROM acordo WHERE id = ?', [acordoId]);
+  assert.deepEqual(gravado, { intervalo_tipo: 'quinzenal', intervalo_dia_semana: null });
+  const buscado = await api().get(`/api/financeiro/acordo/${acordoId}`);
+  assert.equal(buscado.status, 200);
+  assert.equal(buscado.body.dados.reus.length, 1, 'réu repetido não duplica');
+  assert.equal(Number(buscado.body.dados.reus[0].pessoa_id), Number(F.semCpfId));
+
+  // tipo de réu inválido é recusado (nada gravado)
+  const reuInvalido = await api().post('/api/financeiro/processo/1/acordo').send({
+    valor_total: 100, reus: [{ tipo: 'inventado', pessoa_id: F.semCpfId }], parcelas: [{ vencimento: '2026-01-05', valor_bruto: 100 }],
+  });
+  assert.equal(reuInvalido.status, 422); assert.match(msg(reuInvalido), /Réu do acordo inválido/);
+
+  // editar troca o intervalo e a lista de réus (substitui, não acumula)
+  const editado = await api().put(`/api/financeiro/acordo/${acordoId}`).send({
+    descricao: 'Acordo quinzenal com réus marcados', valor_total: 300, qtd_parcelas: 3, data_primeira: '2026-01-05',
+    intervalo_tipo: 'semanal', intervalo_dia_semana: 2, reus: [],
+    parcelas: [
+      { numero: 1, vencimento: '2026-01-05', valor_bruto: 100 }, { numero: 2, vencimento: '2026-01-20', valor_bruto: 100 }, { numero: 3, vencimento: '2026-02-04', valor_bruto: 100 },
+    ],
+  });
+  assert.equal(editado.status, 200, JSON.stringify(editado.body));
+  const gravadoDepois = await um('SELECT intervalo_tipo, intervalo_dia_semana FROM acordo WHERE id = ?', [acordoId]);
+  assert.deepEqual(gravadoDepois, { intervalo_tipo: 'semanal', intervalo_dia_semana: 2 });
+  assert.equal((await api().get(`/api/financeiro/acordo/${acordoId}`)).body.dados.reus.length, 0, 'lista vazia substituiu os réus anteriores');
 });
 
 test('acordo: criar com parceria e beneficiário, listar, buscar, e recusar dados inválidos', async () => {
@@ -394,6 +458,118 @@ test('repasse em mãos (caixa + dinheiro) e ao parceiro; listas de repasses pend
   // desfazer parceiro
   assert.equal((await api().put(`/api/financeiro/parcela/${parcelaId}/repasse/desfazer`).send({ tipo: 'parceiro', parceria_id: parceriaId })).status, 200);
   assert.equal((await um("SELECT COUNT(*) AS n FROM conta_corrente WHERE parcela_id = ? AND origem = 'rep_parceiro'", [parcelaId])).n, 0);
+});
+
+test('parceria: 2 parceiros na MESMA parcela (percentual + fixo) dividem o honorário; repasse de um não afeta o outro; soma de vários parceiros também não pode passar do honorário', async () => {
+  // soma de DOIS parceiros (60% + 50% = 110% do honorário) é recusada, mesmo cada um sozinho sendo válido
+  const somaDoisEstoura = await api().post('/api/financeiro/processo/1/acordo').send({
+    descricao: 'x', valor_total: 1000, qtd_parcelas: 1, data_primeira: '2026-01-05',
+    parcelas: [{ numero: 1, vencimento: '2026-01-05', valor_bruto: 1000, honor_tipo: 'percent', honor_percentual: 30,
+      parcerias: [{ pessoa_tipo: 'fisica', pessoa_id: F.parceiroId, tipo: 'percent', percentual: 60 }, { pessoa_tipo: 'fisica', pessoa_id: F.parceiro2Id, tipo: 'percent', percentual: 50 }] }],
+  });
+  assert.equal(somaDoisEstoura.status, 422); assert.match(msg(somaDoisEstoura), /não pode ser maior que o honorário/);
+
+  // válido: parceiro A fica com 50% do honorário (150), parceiro B fica com um valor FIXO de 100 — soma 250 ≤ 300
+  const criado = await api().post('/api/financeiro/processo/1/acordo').send({
+    descricao: 'Acordo com 2 parceiros', valor_total: 1000, qtd_parcelas: 1, data_primeira: '2026-01-05',
+    beneficiario_cliente_tipo: 'fisica', beneficiario_cliente_id: F.clienteId, beneficiario_cliente_conta_id: F.contaClienteId,
+    parcelas: [{ numero: 1, vencimento: '2026-01-05', valor_bruto: 1000, honor_tipo: 'percent', honor_percentual: 30,
+      parcerias: [{ pessoa_tipo: 'fisica', pessoa_id: F.parceiroId, tipo: 'percent', percentual: 50 },
+                  { pessoa_tipo: 'fisica', pessoa_id: F.parceiro2Id, tipo: 'fixo', valor: 100 }] }],
+  });
+  assert.equal(criado.status, 201, JSON.stringify(criado.body));
+  const acordoId = criado.body.dados.id;
+  const parcelaId = (await um('SELECT id FROM acordo_parcela WHERE acordo_id = ?', [acordoId])).id;
+  const parcerias = await sql('SELECT id, pessoa_id, valor FROM acordo_parcela_parceria WHERE parcela_id = ? ORDER BY id', [parcelaId]);
+  assert.equal(parcerias.length, 2, 'as duas parcerias foram gravadas, uma por parceiro');
+  assert.equal(await somaParceriaParcela(parcelaId), 250);
+  const parceriaA = parcerias.find(p => Number(p.pessoa_id) === Number(F.parceiroId));
+  const parceriaB = parcerias.find(p => Number(p.pessoa_id) === Number(F.parceiro2Id));
+  assert.equal(Number(parceriaA.valor), 150); assert.equal(Number(parceriaB.valor), 100);
+
+  await receber(parcelaId);
+  await repasseCliente(parcelaId);
+  // enquanto SÓ o parceiro A foi repassado, a parcela continua nos "repasses pendentes" (falta o B)
+  const repasseA = await api().put(`/api/financeiro/parcela/${parcelaId}/repasse`)
+    .send({ tipo: 'parceiro', parceria_id: parceriaA.id, data: '2026-01-08', forma_id: F.formaAmbos, conta_financeira_id: F.contaBanco, conta_bancaria_id: F.contaParceiroId });
+  assert.equal(repasseA.status, 200, JSON.stringify(repasseA.body));
+  const aindaPendente = (await api().get('/api/financeiro/repasses-pendentes')).body.dados;
+  assert.ok(aindaPendente.some(x => Number(x.id) === parcelaId), 'com o parceiro B ainda sem repasse, a parcela continua pendente');
+  const pendenteNaLista = aindaPendente.find(x => Number(x.id) === parcelaId);
+  assert.equal(pendenteNaLista.parcerias_pendentes.length, 1, 'só o parceiro B aparece como pendente');
+  assert.equal(Number(pendenteNaLista.parcerias_pendentes[0].pessoa_id), Number(F.parceiro2Id));
+
+  // repassa o parceiro B também — agora sim sai dos pendentes e os DOIS aparecem nos concluídos
+  const repasseB = await api().put(`/api/financeiro/parcela/${parcelaId}/repasse`)
+    .send({ tipo: 'parceiro', parceria_id: parceriaB.id, data: '2026-01-08', forma_id: F.formaAmbos, conta_financeira_id: F.contaBanco, conta_bancaria_id: F.contaParceiro2Id });
+  assert.equal(repasseB.status, 200, JSON.stringify(repasseB.body));
+  assert.ok(!(await api().get('/api/financeiro/repasses-pendentes')).body.dados.some(x => Number(x.id) === parcelaId));
+  const concluida = (await api().get('/api/financeiro/repasses-concluidos')).body.dados.find(x => Number(x.id) === parcelaId);
+  assert.equal(concluida.parcerias_feitas.length, 2, 'os dois repasses de parceiro aparecem nos concluídos');
+  const saidas = await sql("SELECT valor FROM conta_corrente WHERE parcela_id = ? AND origem = 'rep_parceiro' ORDER BY valor", [parcelaId]);
+  assert.deepEqual(saidas.map(s => Number(s.valor)), [100, 150], 'uma saída de R$100 (parceiro B) e outra de R$150 (parceiro A), cada uma uma vez só');
+
+  // desfazer o repasse de A não mexe no de B (continuam independentes)
+  assert.equal((await api().put(`/api/financeiro/parcela/${parcelaId}/repasse/desfazer`).send({ tipo: 'parceiro', parceria_id: parceriaA.id })).status, 200);
+  assert.equal((await um('SELECT repasse_em FROM acordo_parcela_parceria WHERE id = ?', [parceriaA.id])).repasse_em, null);
+  assert.ok((await um('SELECT repasse_em FROM acordo_parcela_parceria WHERE id = ?', [parceriaB.id])).repasse_em, 'o repasse do parceiro B continua de pé');
+});
+
+test('"Quitar tudo" (quitar-tudo): recebe várias parcelas pendentes de uma vez e repassa a cliente e a CADA parceiro diferente envolvido, uma vez por pessoa', async () => {
+  const criado = await api().post('/api/financeiro/processo/1/acordo').send({
+    descricao: 'Acordo pra quitar tudo', valor_total: 2000, qtd_parcelas: 2, data_primeira: '2026-03-05',
+    beneficiario_cliente_tipo: 'fisica', beneficiario_cliente_id: F.clienteId, beneficiario_cliente_conta_id: F.contaClienteId,
+    parcelas: [
+      { numero: 1, vencimento: '2026-03-05', valor_bruto: 1000, honor_tipo: 'percent', honor_percentual: 30,
+        parcerias: [{ pessoa_tipo: 'fisica', pessoa_id: F.parceiroId, tipo: 'percent', percentual: 100 }] },
+      { numero: 2, vencimento: '2026-04-05', valor_bruto: 1000, honor_tipo: 'percent', honor_percentual: 30,
+        parcerias: [{ pessoa_tipo: 'fisica', pessoa_id: F.parceiroId, tipo: 'percent', percentual: 100 },
+                    { pessoa_tipo: 'fisica', pessoa_id: F.parceiro2Id, tipo: 'fixo', valor: 50 }] },
+    ],
+  });
+  assert.equal(criado.status, 201, JSON.stringify(criado.body));
+  const acordoId = criado.body.dados.id;
+  const parcelas = await sql('SELECT id FROM acordo_parcela WHERE acordo_id = ? ORDER BY numero', [acordoId]);
+
+  // falta informar a conta de um dos parceiros envolvidos (o parceiro 2, da 2ª parcela)
+  const semContaDeTodos = await api().put(`/api/financeiro/acordo/${acordoId}/quitar-tudo`).send({
+    recebido_em: '2026-03-10', recebimento_forma_id: F.formaAmbos, recebimento_conta_financeira_id: F.contaBanco,
+    parceiros: [{ tipo: 'fisica', pessoa_id: F.parceiroId, destino_tipo: 'bancaria', conta_bancaria_id: F.contaParceiroId }],
+  });
+  assert.equal(semContaDeTodos.status, 422); assert.match(msg(semContaDeTodos), /Falta informar a conta de repasse de um dos parceiros/);
+  assert.equal((await um('SELECT status FROM acordo_parcela WHERE id = ?', [parcelas[0].id])).status, 'pendente', 'nada foi gravado — tudo ou nada');
+
+  // com a conta dos DOIS parceiros informada, quita as 2 parcelas de uma vez
+  const quitado = await api().put(`/api/financeiro/acordo/${acordoId}/quitar-tudo`).send({
+    recebido_em: '2026-03-10', recebimento_forma_id: F.formaAmbos, recebimento_conta_financeira_id: F.contaBanco,
+    parceiros: [
+      { tipo: 'fisica', pessoa_id: F.parceiroId, destino_tipo: 'bancaria', conta_bancaria_id: F.contaParceiroId },
+      { tipo: 'fisica', pessoa_id: F.parceiro2Id, destino_tipo: 'bancaria', conta_bancaria_id: F.contaParceiro2Id },
+    ],
+  });
+  assert.equal(quitado.status, 200, JSON.stringify(quitado.body));
+  for (const p of parcelas) assert.equal((await um('SELECT status FROM acordo_parcela WHERE id = ?', [p.id])).status, 'pago');
+
+  // repasse ao cliente: uma saída por parcela (2 no total)
+  const saidasCliente = await sql("SELECT valor FROM conta_corrente WHERE parcela_id IN (?, ?) AND origem = 'rep_cliente'", [parcelas[0].id, parcelas[1].id]);
+  assert.equal(saidasCliente.length, 2);
+
+  // parceiro 1 recebeu NAS DUAS parcelas (100% de 300 = 300, cada uma) — mas é UMA saída por parcela, não juntada numa só
+  const saidasParceiro1 = await sql(
+    `SELECT cc.valor FROM conta_corrente cc JOIN acordo_parcela_parceria app ON app.id = cc.parceria_id
+      WHERE app.pessoa_id = ? AND cc.parcela_id IN (?, ?) AND cc.origem = 'rep_parceiro'`,
+    [F.parceiroId, parcelas[0].id, parcelas[1].id]);
+  assert.deepEqual(saidasParceiro1.map(s => Number(s.valor)).sort(), [300, 300]);
+
+  // parceiro 2 só participa da 2ª parcela (fixo R$50) — uma única saída
+  const saidasParceiro2 = await sql(
+    `SELECT cc.valor FROM conta_corrente cc JOIN acordo_parcela_parceria app ON app.id = cc.parceria_id
+      WHERE app.pessoa_id = ? AND cc.parcela_id IN (?, ?) AND cc.origem = 'rep_parceiro'`,
+    [F.parceiro2Id, parcelas[0].id, parcelas[1].id]);
+  assert.deepEqual(saidasParceiro2.map(s => Number(s.valor)), [50]);
+
+  // acordo já quitado não tem mais parcela pendente — chamar de novo é recusado
+  assert.match(msg(await api().put(`/api/financeiro/acordo/${acordoId}/quitar-tudo`).send({ recebido_em: '2026-03-10', parceiros: [] })), /Não há parcelas pendentes para quitar/);
 });
 
 test('desfazer recebimento da parcela é bloqueado enquanto houver repasse feito', async () => {

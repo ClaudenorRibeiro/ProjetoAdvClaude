@@ -178,6 +178,55 @@ test('emitir: parcela paga gera a nota (reserva o número de DPS) e nunca deixa 
   if (linha.status === 'erro') assert.ok(linha.mensagem_erro, 'erro sem mensagem gravada');
 });
 
+test('emitir: quando o governo recusa, a mensagem gravada traz a RESPOSTA INTEIRA (não um campo adivinhado que pode nunca bater)', async () => {
+  const nfseService = require('../../src/services/nfseService');
+  const original = nfseService.enviarNfse;
+  try {
+    // corpo como OBJETO (ex.: { codigo: 'E0237', mensagem: 'tpRetISSQN inválido' }) — nomes de campo
+    // nunca confirmados contra a documentação oficial do governo (ver nfseService.js)
+    nfseService.enviarNfse = async () => ({ statusCode: 400, corpo: { codigo: 'E0237', mensagem: 'tpRetISSQN inválido' } });
+    const { parcelaId: p1 } = await novoAcordoPago({ valor: 200 });
+    const r1 = await api().post('/api/financeiro/notas-fiscais').send({
+      origemTipo: 'parcela', origemId: p1, valor: 60, descricao: 'Honorários objeto',
+      tomadorTipo: 'fisica', tomadorPessoaId: F.clienteId,
+    });
+    assert.equal(r1.status, 200, JSON.stringify(r1.body));
+    assert.equal(r1.body.dados.status, 'erro');
+    const linha1 = await um('SELECT mensagem_erro FROM nota_fiscal WHERE origem_tipo = ? AND origem_id = ?', ['parcela', p1]);
+    assert.match(linha1.mensagem_erro, /HTTP 400/);
+    assert.match(linha1.mensagem_erro, /E0237/);
+    assert.match(linha1.mensagem_erro, /tpRetISSQN inválido/);
+
+    // corpo como TEXTO puro (governo pode devolver texto simples, não JSON)
+    nfseService.enviarNfse = async () => ({ statusCode: 422, corpo: 'Certificado não autorizado para este CNPJ' });
+    const { parcelaId: p2 } = await novoAcordoPago({ valor: 200 });
+    const r2 = await api().post('/api/financeiro/notas-fiscais').send({
+      origemTipo: 'parcela', origemId: p2, valor: 60, descricao: 'Honorários texto',
+      tomadorTipo: 'fisica', tomadorPessoaId: F.clienteId,
+    });
+    assert.equal(r2.body.dados.status, 'erro');
+    const linha2 = await um('SELECT mensagem_erro FROM nota_fiscal WHERE origem_tipo = ? AND origem_id = ?', ['parcela', p2]);
+    assert.match(linha2.mensagem_erro, /HTTP 422/);
+    assert.match(linha2.mensagem_erro, /Certificado não autorizado para este CNPJ/);
+
+    // sucesso continua funcionando com o mesmo mecanismo mockado (não quebrou o caminho feliz)
+    nfseService.enviarNfse = async () => ({
+      statusCode: 200,
+      corpo: { chaveAcesso: 'CHAVE-TESTE-123', nfseXmlGZipB64: nfseService.compactarBase64('<NFSe><infNFSe><nNFSe>000777</nNFSe></infNFSe></NFSe>') },
+    });
+    const { parcelaId: p3 } = await novoAcordoPago({ valor: 200 });
+    const r3 = await api().post('/api/financeiro/notas-fiscais').send({
+      origemTipo: 'parcela', origemId: p3, valor: 60, descricao: 'Honorários sucesso mockado',
+      tomadorTipo: 'fisica', tomadorPessoaId: F.clienteId,
+    });
+    assert.equal(r3.body.dados.status, 'emitida', JSON.stringify(r3.body));
+    const linha3 = await um('SELECT numero_nfse, chave_acesso, mensagem_erro FROM nota_fiscal WHERE origem_tipo = ? AND origem_id = ?', ['parcela', p3]);
+    assert.deepEqual({ numero: linha3.numero_nfse, chave: linha3.chave_acesso, erro: linha3.mensagem_erro }, { numero: '777', chave: 'CHAVE-TESTE-123', erro: null });
+  } finally {
+    nfseService.enviarNfse = original;
+  }
+});
+
 test('emitir: recusa criar uma segunda nota para a mesma parcela (evita duplicar/gastar número de DPS à toa)', async () => {
   const { parcelaId } = await novoAcordoPago({ valor: 500 });
   const primeira = await api().post('/api/financeiro/notas-fiscais').send({

@@ -212,6 +212,21 @@ test('extrairNumeroNfse: lê o número de dentro do XML e tira os zeros à esque
   assert.equal(nfseService.extrairNumeroNfse('<NFSe></NFSe>'), null);
 });
 
+test('urlDanfse: Homologação usa o prefixo /municipios/ (só serve v1.01); Produção vai direto na raiz do /v2 (v1.02, confirmado na tabela oficial)', () => {
+  assert.equal(
+    nfseService.urlDanfse('homologacao', 'CHAVE123'),
+    'https://adn.producaorestrita.nfse.gov.br/municipios/danfse/CHAVE123'
+  );
+  assert.equal(
+    nfseService.urlDanfse('producao', 'CHAVE123'),
+    'https://adn.nfse.gov.br/v2/danfse/CHAVE123'
+  );
+  // qualquer coisa diferente de 'producao' (undefined, vazio, erro de digitação) vai para Homologação — nunca Produção por engano
+  assert.equal(nfseService.urlDanfse(undefined, 'X'), 'https://adn.producaorestrita.nfse.gov.br/municipios/danfse/X');
+  // a chave de acesso é escapada na URL (nunca aceita caractere especial solto)
+  assert.equal(nfseService.urlDanfse('producao', 'chave com espaço/barra'), 'https://adn.nfse.gov.br/v2/danfse/chave%20com%20espa%C3%A7o%2Fbarra');
+});
+
 test('classificarErro: erro de rede é temporário; recusa do governo é definitivo', () => {
   assert.equal(nfseService.classificarErro({ code: 'ETIMEDOUT' }), 'temporario');
   assert.equal(nfseService.classificarErro({ code: 'ECONNREFUSED' }), 'temporario');

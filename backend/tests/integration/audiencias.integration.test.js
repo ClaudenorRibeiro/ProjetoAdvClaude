@@ -170,6 +170,76 @@ test('ata: o item "Tarefa" sozinho basta para registrar, grava a tarefa e o item
   } finally { await conn.end(); }
 });
 
+test('ata: item "Perícia" — exige tipo e um local só (aguardando data dispensa local); endereço do perito ou do réu viram o local da perícia nova', async () => {
+  const conn = await conectarBancoTeste();
+  let tipoPericiaId; let peritoId; let reuId;
+  try {
+    tipoPericiaId = (await conn.execute("INSERT INTO tipo_pericia (nome, ativo) VALUES ('Médica da Ata', 1)"))[0].insertId;
+    peritoId = (await conn.execute(
+      "INSERT INTO pessoas_fisicas (nome, cpf, cep, logradouro, numero, bairro, cidade, estado) VALUES ('Perito da Ata', '11144477735', '13000-000', 'Rua do Perito', '10', 'Centro', 'Campinas', 'SP')"
+    ))[0].insertId;
+    reuId = (await conn.execute("INSERT INTO pessoas_fisicas (nome, cpf) VALUES ('Réu da Ata', '52998224725')"))[0].insertId;
+  } finally { await conn.end(); }
+
+  let horaSeq = 10;
+  const nova = async () => {
+    horaSeq += 1;
+    const r = await criar(audiencia({ modalidade: 'presencial', tipo_audiencia_id: 4, hora: `${horaSeq}:00` }));
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    return r.body.dados.id;
+  };
+  const registrar = (id, corpo) => request(app).post(`/api/audiencias/${id}/ata`).set('Authorization', `Bearer ${tokenAdmin}`)
+    .send({ advogado_acompanhante: 'ninguem', ...corpo });
+
+  // sem tipo_pericia_id: recusado
+  const semTipo = await registrar(await nova(), { pericias: [{ data: '2030-08-01', local: 'IML' }] });
+  assert.equal(semTipo.status, 400); assert.match(String(semTipo.body.mensagem), /Informe o tipo de cada perícia/);
+
+  // com data definida mas sem NENHUM local (nem manual, nem do réu): recusado
+  const semLocal = await registrar(await nova(), { pericias: [{ tipo_pericia_id: tipoPericiaId, data: '2030-08-01' }] });
+  assert.equal(semLocal.status, 400); assert.match(String(semLocal.body.mensagem), /Informe pelo menos um local/);
+
+  // dois réus marcados ao mesmo tempo como local: recusado (só pode ter um) — mesmo que sejam o mesmo réu repetido, já são 2 entradas na lista
+  const doisLocais = await registrar(await nova(), {
+    pericias: [{ tipo_pericia_id: tipoPericiaId, data: '2030-08-01', locais_reus: [{ tipo_pessoa: 'fisica', pessoa_id: reuId }, { tipo_pessoa: 'fisica', pessoa_id: reuId }] }],
+  });
+  assert.equal(doisLocais.status, 400); assert.match(String(doisLocais.body.mensagem), /só pode ter um local/);
+
+  // "aguardando data" dispensa local — cria normalmente
+  const aguardando = await registrar(await nova(), { pericias: [{ tipo_pericia_id: tipoPericiaId, status: 'aguardando_data' }] });
+  assert.equal(aguardando.status, 201, JSON.stringify(aguardando.body));
+
+  // endereço do PERITO copiado como local (é assim que a tela "Endereço do perito" manda pro servidor): perito_id + local preenchido
+  const audPerito = await nova();
+  const comPerito = await registrar(audPerito, {
+    pericias: [{ tipo_pericia_id: tipoPericiaId, data: '2030-08-10', hora: '09:00', perito_id: peritoId,
+      cep: '13000-000', logradouro: 'Rua do Perito', numero: '10', bairro: 'Centro', cidade: 'Campinas', estado: 'SP' }],
+  });
+  assert.equal(comPerito.status, 201, JSON.stringify(comPerito.body));
+  const detPerito = await request(app).get(`/api/audiencias/${audPerito}/detalhes-ata`).set('Authorization', `Bearer ${tokenAdmin}`);
+  const itemPerito = detPerito.body.dados.itens.find(i => i.tipo === 'pericia');
+  assert.ok(itemPerito, 'o item de perícia aparece na ata');
+  const conn2 = await conectarBancoTeste();
+  try {
+    const [[pericia]] = await conn2.execute('SELECT perito_id, cidade, estado FROM pericia WHERE id = ?', [itemPerito.registro_id]);
+    assert.deepEqual({ perito_id: pericia.perito_id, cidade: pericia.cidade, estado: pericia.estado }, { perito_id: peritoId, cidade: 'Campinas', estado: 'SP' });
+  } finally { await conn2.end(); }
+
+  // local = o RÉU marcado (locais_reus): a perícia nasce vinculada àquele réu em pericia_local_reu
+  const audReu = await nova();
+  const comReu = await registrar(audReu, {
+    pericias: [{ tipo_pericia_id: tipoPericiaId, data: '2030-08-11', hora: '10:00', locais_reus: [{ tipo_pessoa: 'fisica', pessoa_id: reuId }] }],
+  });
+  assert.equal(comReu.status, 201, JSON.stringify(comReu.body));
+  const detReu = await request(app).get(`/api/audiencias/${audReu}/detalhes-ata`).set('Authorization', `Bearer ${tokenAdmin}`);
+  const itemReu = detReu.body.dados.itens.find(i => i.tipo === 'pericia');
+  const conn3 = await conectarBancoTeste();
+  try {
+    const [vinculo] = await conn3.execute('SELECT tipo_pessoa, pessoa_id FROM pericia_local_reu WHERE pericia_id = ?', [itemReu.registro_id]);
+    assert.deepEqual(vinculo[0], { tipo_pessoa: 'fisica', pessoa_id: reuId });
+  } finally { await conn3.end(); }
+});
+
 test('editar ata: corrige o advogado, o resumo e as observações e ACRESCENTA itens; o que já existe não muda; tudo no Histórico', async () => {
   const criada = await criar(audiencia({ modalidade: 'presencial', tipo_audiencia_id: 4, hora: '10:41' }));
   assert.equal(criada.status, 201, JSON.stringify(criada.body));
