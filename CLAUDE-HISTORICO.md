@@ -694,6 +694,24 @@ Pendências de Documentos) ficam para sessões seguintes, uma de cada vez, por p
   completa (sem MySQL neste ambiente) — pendente confirmação do usuário, de olho especialmente no
   teste de acessibilidade (`qualidade.spec.js`).
 
+- **Publicações — o usuário percebeu que ficou de fora, e tinha razão (21/12/2026):** essa tela já
+  tinha a PRÓPRIA ordenação clicável (nas 2 abas, AASP e CNJ/DJEN), de um jeito diferente e
+  **duplicado dentro do mesmo arquivo** — a função `thOrder` existia copiada duas vezes
+  (`Publicacoes.js`), uma pra cada aba, e desenhava a seta como TEXTO dentro do `<th>` (não tinha o
+  `⇅` parado). Corrigido: as 2 cópias de `thOrder` foram REMOVIDAS (sem sobrar nada órfão — já
+  conferido com grep) e os 11 cabeçalhos (5 na aba AASP, 6 na CNJ/DJEN, incluindo "Tribunal") agora
+  usam o mesmo `CabecalhoOrdenavel` compartilhado. Único cuidado técnico: esta tela já mandava
+  `direcao` em minúsculo (`'asc'`/`'desc'`) pro backend, diferente das outras 7 telas
+  (`'ASC'`/`'DESC'`) — em vez de mudar esse contrato (que afetaria o backend e a API já em uso), o
+  componente compartilhado passou a aceitar os dois formatos (compara sem diferenciar maiúscula),
+  sem mudar nada do comportamento das telas que já usavam maiúsculo. Também ajustado o único teste
+  e2e que dependia do texto exato da seta (`publicacoes.spec.js`, antes `getByRole('columnheader',
+  { name: /Data [▲▼]/ })`, agora confere a CLASSE CSS `th-ordenavel--asc`/`--desc` em vez do texto —
+  mesmo comportamento, forma de checar atualizada pro novo jeito (CSS, não texto).
+- Verificado (Publicações): `node --check` não se aplica a JSX, então usei `vite build` e
+  `check-nomes-indefinidos.mjs` — sem erro. Não rodei a bateria completa (sem MySQL neste
+  ambiente) — pendente confirmação do usuário.
+
 - **Levar ao Claude do SaaS (pedido do usuário):** esse recurso (ordenação clicável no cabeçalho)
   é um padrão de UX que pode valer a pena replicar lá também, se as listas do SaaS ainda não
   tiverem isso.

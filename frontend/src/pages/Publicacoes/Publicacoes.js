@@ -26,6 +26,7 @@ import { ModalCompromisso } from '../Agenda/Agenda';
 import { ModalPericia } from '../Pericias/Pericias';
 import { ModalNovaAudiencia } from '../Audiencias/Audiencias';
 import { ModalDaVigilancia } from '../Processos/ModalDaVigilancia';
+import CabecalhoOrdenavel from '../../components/ui/CabecalhoOrdenavel';
 
 const POR_PAGINA = 30;
 
@@ -1266,14 +1267,6 @@ function PublicacoesAASP({ avisoTratamento, onFalhaTratamento, onLimparFalhaTrat
       return { ...f, ordenar: null, direcao: null, pagina: 1 }; // 3º clique volta ao padrão
     });
   }
-  function thOrder(campo, label) {
-    const ativo = filtros.ordenar === campo;
-    const seta  = ativo ? (filtros.direcao === 'asc' ? ' ▲' : ' ▼') : '';
-    return (
-      <th style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}
-        onClick={() => clicarOrdenar(campo)} title="Clique para ordenar">{label}{seta}</th>
-    );
-  }
 
   // ---- Janela de datas (máx. 3 meses); "Todas as datas" ignora a janela ----
   const periodoInvalido = !filtros.todasDatas && !!filtros.dataInicio && !!filtros.dataFim
@@ -1537,11 +1530,11 @@ function PublicacoesAASP({ avisoTratamento, onFalhaTratamento, onLimparFalhaTrat
                         aria-label="Marcar/desmarcar todas da página" title="Marcar/desmarcar todas da página" />
                     </th>
                   )}
-                  {thOrder('data', 'Data')}
-                  {thOrder('processo', 'Processo')}
-                  {thOrder('publicacao', 'Nº Publ.')}
-                  {thOrder('conteudo', 'Conteúdo')}
-                  {thOrder('status', 'Status')}
+                  <CabecalhoOrdenavel campo="data" ordenacao={{ campo: filtros.ordenar, direcao: filtros.direcao }} onOrdenar={clicarOrdenar}>Data</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="processo" ordenacao={{ campo: filtros.ordenar, direcao: filtros.direcao }} onOrdenar={clicarOrdenar}>Processo</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="publicacao" ordenacao={{ campo: filtros.ordenar, direcao: filtros.direcao }} onOrdenar={clicarOrdenar}>Nº Publ.</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="conteudo" ordenacao={{ campo: filtros.ordenar, direcao: filtros.direcao }} onOrdenar={clicarOrdenar}>Conteúdo</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="status" ordenacao={{ campo: filtros.ordenar, direcao: filtros.direcao }} onOrdenar={clicarOrdenar}>Status</CabecalhoOrdenavel>
                   <th>Resp</th>
                   <th style={{ textAlign: 'center' }}>Etiq. Pessoal</th>
                   <th>Ações</th>
@@ -1979,14 +1972,6 @@ function PublicacoesCNJ({ avisoTratamento, onFalhaTratamento, onLimparFalhaTrata
       return { ...f, ordenar: null, direcao: null, pagina: 1 }; // 3º clique volta ao padrão
     });
   }
-  function thOrder(campo, label) {
-    const ativo = filtros.ordenar === campo;
-    const seta  = ativo ? (filtros.direcao === 'asc' ? ' ▲' : ' ▼') : '';
-    return (
-      <th style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap' }}
-        onClick={() => clicarOrdenar(campo)} title="Clique para ordenar">{label}{seta}</th>
-    );
-  }
 
   // ---- Janela de datas (máx. 3 meses); "Todas as datas" ignora a janela ----
   const periodoInvalido = !filtros.todasDatas && !!filtros.dataInicio && !!filtros.dataFim
@@ -2252,12 +2237,12 @@ function PublicacoesCNJ({ avisoTratamento, onFalhaTratamento, onLimparFalhaTrata
                         aria-label="Marcar/desmarcar todas da página" title="Marcar/desmarcar todas da página" />
                     </th>
                   )}
-                  {thOrder('data', 'Data')}
-                  {thOrder('tribunal', 'Tribunal')}
+                  <CabecalhoOrdenavel campo="data" ordenacao={{ campo: filtros.ordenar, direcao: filtros.direcao }} onOrdenar={clicarOrdenar}>Data</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="tribunal" ordenacao={{ campo: filtros.ordenar, direcao: filtros.direcao }} onOrdenar={clicarOrdenar}>Tribunal</CabecalhoOrdenavel>
                   {qtdOabs > 1 && <th style={{ whiteSpace: 'nowrap' }}>OAB</th>}
-                  {thOrder('processo', 'Processo')}
-                  {thOrder('conteudo', 'Conteúdo')}
-                  {thOrder('status', 'Status')}
+                  <CabecalhoOrdenavel campo="processo" ordenacao={{ campo: filtros.ordenar, direcao: filtros.direcao }} onOrdenar={clicarOrdenar}>Processo</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="conteudo" ordenacao={{ campo: filtros.ordenar, direcao: filtros.direcao }} onOrdenar={clicarOrdenar}>Conteúdo</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="status" ordenacao={{ campo: filtros.ordenar, direcao: filtros.direcao }} onOrdenar={clicarOrdenar}>Status</CabecalhoOrdenavel>
                   <th>Resp</th>
                   <th style={{ textAlign: 'center' }}>Etiq. Pessoal</th>
                   <th>Ações</th>

@@ -7,7 +7,9 @@ import React from 'react';
 // Layout.css), não texto, pra não mudar o texto do cabeçalho que os testes conferem.
 export default function CabecalhoOrdenavel({ campo, ordenacao, onOrdenar, children, style }) {
   const ativo = ordenacao?.campo === campo;
-  const classe = 'th-ordenavel' + (ativo ? ` th-ordenavel--${ordenacao.direcao === 'ASC' ? 'asc' : 'desc'}` : '');
+  // Aceita tanto 'ASC'/'DESC' (maiúsculo, usado na maioria das telas) quanto 'asc'/'desc'
+  // (Publicações, que já existia antes e manda assim pro backend) — sem distinguir maiúscula.
+  const classe = 'th-ordenavel' + (ativo ? ` th-ordenavel--${String(ordenacao.direcao).toUpperCase() === 'ASC' ? 'asc' : 'desc'}` : '');
   return (
     <th onClick={() => onOrdenar(campo)} title="Clique para ordenar: crescente, decrescente e ordem padrão"
       className={classe} style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap', ...style }}>

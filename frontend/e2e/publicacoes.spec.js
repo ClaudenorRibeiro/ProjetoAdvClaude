@@ -123,9 +123,9 @@ test('@critical Publicações (AASP): abas, filtros, pesquisa, status, período 
   await expect(page.locator('tbody tr')).toHaveCount(3);                                     // só o dia 10/02
   await page.getByRole('button', { name: 'Todas as datas' }).click();
   await expect(page.locator('tbody tr')).toHaveCount(4);
-  // ordem: clicar no título da coluna alterna a seta
+  // ordem: clicar no título da coluna alterna a seta (CSS, não o texto do cabeçalho — ver CabecalhoOrdenavel)
   await page.getByRole('columnheader', { name: 'Data' }).click();
-  await expect(page.getByRole('columnheader', { name: /Data [▲▼]/ })).toBeVisible();
+  await expect(page.getByRole('columnheader', { name: 'Data' })).toHaveClass(/th-ordenavel--(asc|desc)/);
   await expect(page.getByText('processo repetido no mesmo dia')).toBeVisible();              // legenda
   await expect(page.locator('tbody tr').first()).toBeVisible();
   void a; void b;
