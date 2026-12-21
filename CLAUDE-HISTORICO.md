@@ -712,6 +712,12 @@ Pendências de Documentos) ficam para sessões seguintes, uma de cada vez, por p
   `check-nomes-indefinidos.mjs` — sem erro. Não rodei a bateria completa (sem MySQL neste
   ambiente) — pendente confirmação do usuário.
 
+- **Documentação oficial da NFS-e guardada no repositório (21/12/2026):** os 6 arquivos de
+  documentação do governo (manuais da API do Emissor Nacional/ADN e os 2 anexos de leiaute, nas
+  versões que o sistema usa) foram copiados para `documentacao/nota-fiscal-nfse/` (pasta nova,
+  dentro da já existente `documentacao/`), pra consulta em manutenções futuras. Commit próprio,
+  sem mexer em código.
+
 - **Levar ao Claude do SaaS (pedido do usuário):** esse recurso (ordenação clicável no cabeçalho)
   é um padrão de UX que pode valer a pena replicar lá também, se as listas do SaaS ainda não
   tiverem isso.
