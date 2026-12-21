@@ -832,3 +832,32 @@ Lista completa do que foi corrigido, nesta ordem (parceiros primeiro, como pedid
   MySQL real (financeiro, audiências, notas fiscais) não puderam ser EXECUTADOS neste ambiente
   (sem MySQL aqui) — só a sintaxe foi conferida; ficam pendentes da próxima bateria completa do
   usuário.**
+
+- **Bateria completa no Windows (22/12/2026) — 10/12 etapas, 3 falhas de backend + 7 de e2e, TODAS
+  causadas pelos testes/correções de ontem (nenhum bug novo de produção):**
+  - **3 falhas de backend eram bug nos TESTES que acabei de escrever, não no sistema:**
+    - `audiencias.integration.test.js` (ata/perícia): meu teste mandava só `pericias: [...]` sem
+      `teve_pericia: true` — a validação real de "selecione ao menos 1 item da ata" olha os
+      CHECKBOXES (`teve_prazo`/`teve_pericia`/...), não a presença do array. Corrigido: o helper
+      `registrar()` do teste agora manda `teve_pericia: true` por padrão.
+    - `financeiro-completo.integration.test.js` ("Quitar tudo"): os dados de teste que eu inventei
+      somavam R$ 350 de parceria numa parcela com honorário de R$ 300 — o sistema RECUSOU
+      corretamente (regra "a soma não pode passar do honorário" já teria testes próprios).
+      Corrigido: parceiro 1 passou de 100% para 50% do honorário na 2ª parcela (soma 50%+R$50 =
+      R$200 ≤ R$300).
+    - `pendencias-documento-ordenar.integration.test.js` (ordenar=situacao): eu assumi ordenação
+      ALFABÉTICA do status (aberta/cancelada/resolvida), mas a coluna é um
+      `ENUM('aberta','resolvida','cancelada')` — o MySQL ordena pela ORDEM DECLARADA do enum, não
+      alfabética. Corrigida a expectativa do teste pra ordem real (aberta, resolvida, cancelada).
+  - **7 falhas de e2e eram uma colisão real que eu causei com o `aria-label` do cabeçalho
+    ordenável:** ao corrigir a falha de ontem (ícone `⇅` vazando pro nome acessível), dei
+    `aria-label="Status"` ao `<th>` da coluna Status — e essa mesma tela também tem um
+    `<select aria-label="Status">` (o FILTRO de status), que já existia antes. O Playwright
+    `getByLabel('Status')` (usado nos testes do filtro) passou a achar OS DOIS elementos e falhar
+    por ambiguidade ("strict mode violation") em `pesquisa-listas.spec.js` (Audiências, Perícias) e
+    `publicacoes.spec.js` (6 ocorrências). Corrigido nesses 2 arquivos: trocado
+    `getByLabel('Status', ...)` por `getByRole('combobox', { name: 'Status', ... })`, que aponta
+    só pro `<select>` do filtro (o Playwright já sugeria esse apelido no próprio erro) — não mexi
+    no `CabecalhoOrdenavel` nem no `aria-label` da coluna, que continuam certos.
+  - Verificado: `node --check` em todos os arquivos tocados, `check-nomes-indefinidos` e
+    `vite build` limpos. Pendente: rodar a bateria completa de novo pra confirmar 12/12.

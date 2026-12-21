@@ -59,11 +59,12 @@ test('cabeçalho clicável (ordenar=cliente/aberta_ha/avisar_em/situacao): orden
   assert.deepEqual(await nomes('ordenar=coisa_inventada&direcao=ASC'), padrao);
   assert.deepEqual(await nomes('ordenar=cliente&direcao=lixo'), padrao);
 
-  // situação: aberta < cancelada < resolvida (alfabética) — zebra fica aberta, mamba vira resolvida, abelha vira cancelada
+  // situação: a coluna é um ENUM('aberta','resolvida','cancelada') — o MySQL ordena pela ORDEM DECLARADA
+  // do enum, não alfabética. zebra fica aberta, mamba vira resolvida, abelha vira cancelada.
   await sql("UPDATE pendencia_documento SET status = 'resolvida' WHERE id = ?", [mamba]);
   await sql("UPDATE pendencia_documento SET status = 'cancelada' WHERE id = ?", [abelha]);
   const nomesTodas = async (q) => (await api().get(`/api/pendencias-documento?status=todas&busca=${marca}&${q}`)).body.dados.map(x => x.cliente_nome);
-  assert.deepEqual(await nomesTodas('ordenar=situacao&direcao=ASC'), [`${marca} Zebra`, `${marca} Abelha`, `${marca} Mamba`]);
-  assert.deepEqual(await nomesTodas('ordenar=situacao&direcao=DESC'), [`${marca} Mamba`, `${marca} Abelha`, `${marca} Zebra`]);
+  assert.deepEqual(await nomesTodas('ordenar=situacao&direcao=ASC'), [`${marca} Zebra`, `${marca} Mamba`, `${marca} Abelha`]);
+  assert.deepEqual(await nomesTodas('ordenar=situacao&direcao=DESC'), [`${marca} Abelha`, `${marca} Mamba`, `${marca} Zebra`]);
   assert.ok(zebra && abelha && mamba);
 });

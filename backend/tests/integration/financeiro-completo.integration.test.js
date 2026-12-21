@@ -523,7 +523,7 @@ test('"Quitar tudo" (quitar-tudo): recebe várias parcelas pendentes de uma vez 
       { numero: 1, vencimento: '2026-03-05', valor_bruto: 1000, honor_tipo: 'percent', honor_percentual: 30,
         parcerias: [{ pessoa_tipo: 'fisica', pessoa_id: F.parceiroId, tipo: 'percent', percentual: 100 }] },
       { numero: 2, vencimento: '2026-04-05', valor_bruto: 1000, honor_tipo: 'percent', honor_percentual: 30,
-        parcerias: [{ pessoa_tipo: 'fisica', pessoa_id: F.parceiroId, tipo: 'percent', percentual: 100 },
+        parcerias: [{ pessoa_tipo: 'fisica', pessoa_id: F.parceiroId, tipo: 'percent', percentual: 50 },
                     { pessoa_tipo: 'fisica', pessoa_id: F.parceiro2Id, tipo: 'fixo', valor: 50 }] },
     ],
   });
@@ -554,12 +554,12 @@ test('"Quitar tudo" (quitar-tudo): recebe várias parcelas pendentes de uma vez 
   const saidasCliente = await sql("SELECT valor FROM conta_corrente WHERE parcela_id IN (?, ?) AND origem = 'rep_cliente'", [parcelas[0].id, parcelas[1].id]);
   assert.equal(saidasCliente.length, 2);
 
-  // parceiro 1 recebeu NAS DUAS parcelas (100% de 300 = 300, cada uma) — mas é UMA saída por parcela, não juntada numa só
+  // parceiro 1 recebeu nas DUAS parcelas (100% de 300 na 1ª, 50% de 300 na 2ª) — mas é UMA saída por parcela, não juntada numa só
   const saidasParceiro1 = await sql(
     `SELECT cc.valor FROM conta_corrente cc JOIN acordo_parcela_parceria app ON app.id = cc.parceria_id
       WHERE app.pessoa_id = ? AND cc.parcela_id IN (?, ?) AND cc.origem = 'rep_parceiro'`,
     [F.parceiroId, parcelas[0].id, parcelas[1].id]);
-  assert.deepEqual(saidasParceiro1.map(s => Number(s.valor)).sort(), [300, 300]);
+  assert.deepEqual(saidasParceiro1.map(s => Number(s.valor)).sort((a, b) => a - b), [150, 300]);
 
   // parceiro 2 só participa da 2ª parcela (fixo R$50) — uma única saída
   const saidasParceiro2 = await sql(

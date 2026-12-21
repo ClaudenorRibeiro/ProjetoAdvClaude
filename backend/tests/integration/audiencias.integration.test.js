@@ -189,7 +189,7 @@ test('ata: item "Perícia" — exige tipo e um local só (aguardando data dispen
     return r.body.dados.id;
   };
   const registrar = (id, corpo) => request(app).post(`/api/audiencias/${id}/ata`).set('Authorization', `Bearer ${tokenAdmin}`)
-    .send({ advogado_acompanhante: 'ninguem', ...corpo });
+    .send({ advogado_acompanhante: 'ninguem', teve_pericia: true, ...corpo });
 
   // sem tipo_pericia_id: recusado
   const semTipo = await registrar(await nova(), { pericias: [{ data: '2030-08-01', local: 'IML' }] });

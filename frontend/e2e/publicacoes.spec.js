@@ -79,7 +79,7 @@ async function abrir(page, login) {
 async function procurar(page, trecho, { status = '' } = {}) {
   const ver = page.getByLabel('Ver publicações');
   if (await ver.count()) await ver.selectOption('todas');
-  await page.getByLabel('Status').selectOption(status);
+  await page.getByRole('combobox', { name: 'Status' }).selectOption(status);
   await page.getByLabel('Pesquisar no conteúdo').fill(trecho);
 }
 
@@ -92,16 +92,16 @@ test('@critical Publicações (AASP): abas, filtros, pesquisa, status, período 
   await expect(page.getByRole('button', { name: 'CNJ / DJEN', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Filtrar e pesquisar' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Importar publicações' })).toBeVisible();
-  await expect(page.getByLabel('Status')).toHaveValue('0');                                  // começa em "Não tratadas"
+  await expect(page.getByRole('combobox', { name: 'Status' })).toHaveValue('0');                                  // começa em "Não tratadas"
   await procurar(page, 'Pub E2E L1');
   await expect(page.getByText(/^4 publicações/)).toBeVisible();
   await expect(page.locator('tbody tr')).toHaveCount(4);
-  await page.getByLabel('Status').selectOption('0');
+  await page.getByRole('combobox', { name: 'Status' }).selectOption('0');
   await expect(page.getByText(/^3 publicações/)).toBeVisible();
-  await page.getByLabel('Status').selectOption('1');
+  await page.getByRole('combobox', { name: 'Status' }).selectOption('1');
   await expect(page.getByText(/^1 publicação/)).toBeVisible();
   await expect(linha(page, 'delta tratada').locator('.badge', { hasText: /^Tratada$/ })).toBeVisible();
-  await page.getByLabel('Status').selectOption('');
+  await page.getByRole('combobox', { name: 'Status' }).selectOption('');
   // pesquisa por número do processo e por texto que não existe
   await page.getByLabel('Pesquisar no conteúdo').fill('5555555');
   await expect(page.locator('tbody tr')).toHaveCount(1);
@@ -224,7 +224,7 @@ test('@critical Publicações: Atribuir (janela, marcar quem recebe, aviso ao us
   await page.context().clearCookies();
   await page.evaluate(() => { try { localStorage.clear(); sessionStorage.clear(); } catch { /* sem armazenamento */ } });
   await abrir(page, 'pub_recebedor');
-  await page.getByLabel('Status').selectOption('');
+  await page.getByRole('combobox', { name: 'Status' }).selectOption('');
   await page.getByLabel('Pesquisar no conteúdo').fill('Pub E2E T4');
   await expect(page.locator('tbody tr')).toHaveCount(1);
   await expect(linha(page, 'atribuída ao recebedor')).toBeVisible();
@@ -431,7 +431,7 @@ test('@critical Permissões: quem só VISUALIZA não vê Importar, "Ver", seleç
   await expect(page.getByLabel('Ver publicações')).toHaveCount(0);
   await expect(page.getByRole('checkbox', { name: 'Marcar/desmarcar todas da página' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Excluir selecionadas/ })).toHaveCount(0);
-  await page.getByLabel('Status').selectOption('');
+  await page.getByRole('combobox', { name: 'Status' }).selectOption('');
   await page.getByLabel('Pesquisar no conteúdo').fill('Pub E2E T9');
   await expect(page.locator('tbody tr')).toHaveCount(1);
   await expect(linha(page, 'T9 recebida')).toBeVisible();

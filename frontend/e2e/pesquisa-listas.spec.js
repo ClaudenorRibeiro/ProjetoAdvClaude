@@ -131,7 +131,7 @@ test('@critical Audiências — Pesquisar: partes, título, processo, pasta, tip
   await pesquisar(page, t, `José ${MARCA}`, 2);
   await semViolacoes(page, 'Audiências com a pesquisa ligada');
   // junto com outro filtro: só as agendadas
-  await page.getByLabel('Status', { exact: true }).selectOption('agendada');
+  await page.getByRole('combobox', { name: 'Status', exact: true }).selectOption('agendada');
   await expect(contador(page, t)).toHaveText(`1 ${t.unidade}`);
   // "Limpar filtros" também apaga o texto da pesquisa
   await page.getByRole('button', { name: 'Limpar filtros' }).click();
@@ -177,9 +177,9 @@ test('@critical Perícias — Pesquisar: partes, título, pasta, tipo, perito e 
   await semViolacoes(page, 'Perícias com a pesquisa sem resultado');
   await pesquisar(page, t, `Engenharia ${MARCA}`, 2);
   await semViolacoes(page, 'Perícias com a pesquisa ligada');
-  await page.getByLabel('Status', { exact: true }).selectOption('cancelada');   // junto com o filtro de status
+  await page.getByRole('combobox', { name: 'Status', exact: true }).selectOption('cancelada');   // junto com o filtro de status
   await expect(contador(page, t)).toHaveText(`1 ${t.unidade}`);
-  await page.getByLabel('Status', { exact: true }).selectOption('');
+  await page.getByRole('combobox', { name: 'Status', exact: true }).selectOption('');
   await expect(contador(page, t)).toHaveText(`2 ${t.unidade}`);          // sem o filtro de status, voltam as 2 de Engenharia
   await page.getByRole('button', { name: 'Limpar pesquisa' }).click();
   await expect(campo(page)).toHaveValue('');
