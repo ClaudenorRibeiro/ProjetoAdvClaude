@@ -649,6 +649,19 @@ Pendências de Documentos) ficam para sessões seguintes, uma de cada vez, por p
   conferido que nenhum teste e2e verifica o texto exato do cabeçalho dessa tela. Não rodei a
   bateria completa (sem MySQL neste ambiente) — pendente confirmação do usuário.
 
+- **Perícias (5ª de 6 telas):** colunas escolhidas **Processo**, **Pasta**, **Tipo**, **Data/Hora**,
+  **Perito**, **Responsável** e **Status** — igual ao padrão já usado em Audiências (telas quase
+  idênticas na estrutura). Backend (`periciasController.js`, `listar`): mapa `ordenacoesPericia` +
+  tratamento especial de `data_hora` (ordena por `pe.data` e `pe.hora` juntos), mesmo jeito de
+  `audienciasController.js`; "perito"/"responsavel" ordenam pelos apelidos do próprio SELECT
+  (`perito_nome`/`responsavel_nome` — aceitam usuário do sistema OU freelancer). Ordem padrão
+  preservada (perícias "aguardando data" primeiro, depois por data) quando `ordenar`/`direcao` não
+  vêm válidos. Frontend (`Pericias.js`): mesmo `CabecalhoOrdenavel` compartilhado.
+- Verificado (Perícias): `node --check`, `vite build` e `check-nomes-indefinidos.mjs` sem erro;
+  conferido que o único teste e2e que checa o texto exato do cabeçalho de "Perícias" é de uma
+  tabela DIFERENTE (a aba Perícias dentro da pasta do processo, em `PastaDetalhe.js` — não é esta
+  tela). Não rodei a bateria completa (sem MySQL neste ambiente) — pendente confirmação do usuário.
+
 - **Levar ao Claude do SaaS (pedido do usuário):** esse recurso (ordenação clicável no cabeçalho)
   é um padrão de UX que pode valer a pena replicar lá também, se as listas do SaaS ainda não
   tiverem isso.

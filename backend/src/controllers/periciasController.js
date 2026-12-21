@@ -379,6 +379,21 @@ async function listar(req, res) {
       params.push(req.usuario.id, etqSlot);
     }
 
+    // Cabeçalho clicável da tela (Processo, Pasta, Tipo, Data/Hora, Perito, Responsável, Status).
+    // "perito_nome" e "responsavel_nome" são apelidos do próprio SELECT (o MySQL aceita ORDER BY
+    // por apelido) — mesmo padrão de audienciasController.js.
+    const { ordenar, direcao } = req.query;
+    const ordenacoesPericia = {
+      processo: 'pr.numProc', pasta: 'pa.numPasta', tipo: 'tp.nome',
+      perito: 'perito_nome', responsavel: 'responsavel_nome', status: 'pe.status',
+    };
+    const ordemPadrao = "CASE WHEN pe.status = 'aguardando_data' THEN 0 ELSE 1 END, pe.data DESC";
+    const ordemEscolhida = ordenar === 'data_hora' && (direcao === 'ASC' || direcao === 'DESC')
+      ? `pe.data ${direcao}, pe.hora ${direcao}`
+      : ordenacoesPericia[ordenar] && (direcao === 'ASC' || direcao === 'DESC')
+      ? `${ordenacoesPericia[ordenar]} ${direcao}`
+      : ordemPadrao;
+
     const [registros] = await pool.execute(`
       SELECT
         pe.id, pe.processo_id, pe.data, pe.hora, pe.local, pe.status,
@@ -414,7 +429,7 @@ async function listar(req, res) {
       LEFT JOIN tblproc pr ON pe.processo_id = pr.id
       LEFT JOIN tblpasta pa ON pr.pasta_id   = pa.id
       ${where}
-      ORDER BY CASE WHEN pe.status = 'aguardando_data' THEN 0 ELSE 1 END, pe.data DESC
+      ORDER BY ${ordemEscolhida}
       LIMIT ${limitInt} OFFSET ${offsetInt}
     `, [req.usuario.id, ...params]);
 

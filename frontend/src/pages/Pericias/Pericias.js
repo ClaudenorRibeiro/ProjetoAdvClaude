@@ -20,6 +20,7 @@ import { ModalNovoFreela } from '../Audiencias/Audiencias';
 import useEscFechar from '../../hooks/useEscFechar';
 import SelectPesquisavel from '../../components/ui/SelectPesquisavel';
 import NumeroProcessoCopiavel from '../../components/NumeroProcessoCopiavel';
+import CabecalhoOrdenavel from '../../components/ui/CabecalhoOrdenavel';
 import CampoPesquisa from '../../components/ui/CampoPesquisa';
 import useComunicadoPericia from '../../components/ComunicadoPericia';
 
@@ -87,16 +88,25 @@ export default function Pericias() {
   const [selecionados, setSelecionados] = useState(() => new Set());
   const [loteAberto, setLoteAberto] = useState(false);
   const podeLote = temPermissao('documentos', 'cadastrar'); // quem pode gerar documentos
+  const [ordenacao, setOrdenacao] = useState({ campo: '', direcao: '' }); // cabeçalho clicável
 
   const carregar = useCallback(async () => {
     setCarregando(true);
     try {
-      const { data } = await periciasAPI.listar({ ...filtros, limite: 30 });
+      const { data } = await periciasAPI.listar({ ...filtros, limite: 30, ordenar: ordenacao.campo, direcao: ordenacao.direcao });
       if (data.ok) { setLista(data.dados.registros); setTotal(data.dados.total); }
       setSelecionados(new Set()); // troca de página/filtro zera a seleção (evita IDs de outra página)
     } catch { toast.error('Erro ao carregar perícias'); }
     finally { setCarregando(false); }
-  }, [filtros]);
+  }, [filtros, ordenacao]);
+
+  // Clique no cabeçalho da coluna: 1º clique ordena crescente, 2º decrescente, 3º volta à ordem padrão.
+  function alternarOrdenacao(campo) {
+    setOrdenacao(atual => atual.campo !== campo
+      ? { campo, direcao: 'ASC' }
+      : atual.direcao === 'ASC' ? { campo, direcao: 'DESC' }
+        : { campo: '', direcao: '' });
+  }
 
   // Só perícias agendadas podem entrar no lote (mesma regra do botão "Gerar Doc" individual).
   const elegivelLote = (p) => p.status === 'agendada' || !p.status;
@@ -232,9 +242,14 @@ export default function Pericias() {
                         aria-label="Selecionar todas (agendadas)" title="Selecionar todas (agendadas)" />
                     </th>
                   )}
-                  <th>Processo</th><th>Pasta</th><th>Tipo</th>
-                  <th>Data / Hora</th><th>Perito</th><th>Responsável</th>
-                  <th>Status</th><th style={{ textAlign: 'center' }}>Etiq. Pessoal</th><th>Ações</th>
+                  <CabecalhoOrdenavel campo="processo" ordenacao={ordenacao} onOrdenar={alternarOrdenacao}>Processo</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="pasta" ordenacao={ordenacao} onOrdenar={alternarOrdenacao}>Pasta</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="tipo" ordenacao={ordenacao} onOrdenar={alternarOrdenacao}>Tipo</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="data_hora" ordenacao={ordenacao} onOrdenar={alternarOrdenacao}>Data / Hora</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="perito" ordenacao={ordenacao} onOrdenar={alternarOrdenacao}>Perito</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="responsavel" ordenacao={ordenacao} onOrdenar={alternarOrdenacao}>Responsável</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="status" ordenacao={ordenacao} onOrdenar={alternarOrdenacao}>Status</CabecalhoOrdenavel>
+                  <th style={{ textAlign: 'center' }}>Etiq. Pessoal</th><th>Ações</th>
                 </tr>
               </thead>
               <tbody>
