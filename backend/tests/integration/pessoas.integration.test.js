@@ -333,6 +333,23 @@ test('física — listar: paginação, "qtde_proc", etiqueta do escritório, adv
   assert.equal((await api().get(`/api/pessoas/fisicas?busca=${marca}&etiquetaEscritorio=9`)).body.dados.total, 5);     // fora de 1..5 = ignora
 });
 
+test('física — cabeçalho clicável (ordenar=nome/qtde_proc): ordena crescente e decrescente; campo/direção inválidos mantêm a ordem alfabética padrão', async () => {
+  const marca = `Ord${Date.now() % 100000}`;
+  const a = await criarPF({ nome: `${marca} Antonio` });
+  const b = await criarPF({ nome: `${marca} Bruno` });
+  const c = await criarPF({ nome: `${marca} Carlos` });
+  await novoProcesso({ autores: [['fisica', c]] });   // só o Carlos tem processo
+  const nomes = async (qs) => (await api().get(`/api/pessoas/fisicas?busca=${marca}&${qs}`)).body.dados.registros.map(r => r.nome);
+  assert.deepEqual(await nomes('ordenar=nome&direcao=ASC'), [`${marca} Antonio`, `${marca} Bruno`, `${marca} Carlos`]);
+  assert.deepEqual(await nomes('ordenar=nome&direcao=DESC'), [`${marca} Carlos`, `${marca} Bruno`, `${marca} Antonio`]);
+  assert.deepEqual(await nomes('ordenar=qtde_proc&direcao=ASC').then(n => n.at(-1)), `${marca} Carlos`);
+  assert.deepEqual(await nomes('ordenar=qtde_proc&direcao=DESC').then(n => n[0]), `${marca} Carlos`);
+  // campo fora do mapa, ou direção que não é ASC/DESC: cai no padrão (alfabética)
+  assert.deepEqual(await nomes('ordenar=coisa_inventada&direcao=ASC'), [`${marca} Antonio`, `${marca} Bruno`, `${marca} Carlos`]);
+  assert.deepEqual(await nomes('ordenar=nome&direcao=lixo'), [`${marca} Antonio`, `${marca} Bruno`, `${marca} Carlos`]);
+  assert.ok(a);
+});
+
 // ------------------------------------------------------------------ pessoa física: excluir
 test('física — excluir: sem vínculo apaga junto telefones e e-mails (sem órfão) e deixa a auditoria; inexistente e id texto = 404', async () => {
   const id = await criarPF({ telefones: [{ numero: '19900002222' }], emails: [{ email: 'apagar@x.com' }], avisos_idade: [18] });
@@ -442,6 +459,22 @@ test('jurídica — listar (busca por razão, fantasia e CNPJ, paginação, esco
   const r2 = await api().delete(`/api/pessoas/juridicas/${c}`);
   assert.equal(r2.status, 400); assert.match(msg(r2), /1 registro\(s\) de histórico/);
   assert.equal(await total('SELECT COUNT(*) AS n FROM pessoas_juridicas WHERE id IN (?, ?, ?)', [a, b, c]), 3);
+});
+
+test('jurídica — cabeçalho clicável (ordenar=razao_social/qtde_proc): ordena crescente e decrescente; campo/direção inválidos mantêm a ordem alfabética padrão', async () => {
+  const marca = `OrdJ${Date.now() % 100000}`;
+  const a = await criarPJ({ razao_social: `${marca} Alfa` });
+  const b = await criarPJ({ razao_social: `${marca} Beta` });
+  const c = await criarPJ({ razao_social: `${marca} Gama` });
+  await novoProcesso({ autores: [['juridica', c]] });   // só a Gama tem processo
+  const razoes = async (qs) => (await api().get(`/api/pessoas/juridicas?busca=${marca}&${qs}`)).body.dados.registros.map(r => r.razao_social);
+  assert.deepEqual(await razoes('ordenar=razao_social&direcao=ASC'), [`${marca} Alfa`, `${marca} Beta`, `${marca} Gama`]);
+  assert.deepEqual(await razoes('ordenar=razao_social&direcao=DESC'), [`${marca} Gama`, `${marca} Beta`, `${marca} Alfa`]);
+  assert.deepEqual(await razoes('ordenar=qtde_proc&direcao=ASC').then(n => n.at(-1)), `${marca} Gama`);
+  assert.deepEqual(await razoes('ordenar=qtde_proc&direcao=DESC').then(n => n[0]), `${marca} Gama`);
+  assert.deepEqual(await razoes('ordenar=coisa_inventada&direcao=ASC'), [`${marca} Alfa`, `${marca} Beta`, `${marca} Gama`]);
+  assert.deepEqual(await razoes('ordenar=razao_social&direcao=lixo'), [`${marca} Alfa`, `${marca} Beta`, `${marca} Gama`]);
+  assert.ok(a);
 });
 
 // ------------------------------------------------------------------ anotações de atendimento (histórico)

@@ -736,3 +736,25 @@ Pendências de Documentos) ficam para sessões seguintes, uma de cada vez, por p
   causa de raiz pra TODAS as telas de uma vez (Audiências, Pessoas, Processos, Prazos, Tarefas,
   Perícias, Pendências de Documentos, Publicações), sem precisar tocar em nenhum teste. Verificado
   com `vite build` (ok) — bateria completa ainda não rerrodada pelo usuário depois dessa correção.
+
+- **Testes criados para a ordenação clicável (21/12/2026) — o usuário percebeu que faltavam e
+  fixou a regra:** a bateria confirmava que a mudança não QUEBRAVA nada, mas não tinha nenhum
+  teste de verdade conferindo que `ordenar=`/`direcao=` funciona nas 6 telas novas. Criados testes
+  de integração de backend (contra MySQL real isolado) cobrindo cada campo de ordenação, ASC/DESC e
+  o caso de campo/direção inválidos caindo no padrão de cada tela:
+  - `processos-pastas.integration.test.js`: novo teste pra `pasta`/`titulo`/`processos`.
+  - `pessoas.integration.test.js`: 2 novos testes — física (`nome`/`qtde_proc`) e jurídica
+    (`razao_social`/`qtde_proc`).
+  - `prazos-pasta.integration.test.js`: novo teste pra `prazo`/`vencimento`.
+  - `tarefas-pasta.integration.test.js`: novo teste pra `tarefa`/`prioridade` (confere que usa a
+    ORDEM DE NEGÓCIO baixa→normal→urgente, não a alfabética) /`vencimento`.
+  - `pericias-pasta.integration.test.js`: novo teste pra `tipo`/`data_hora` (junta data e hora).
+  - `pendencias-documento-ordenar.integration.test.js` (ARQUIVO NOVO — esse módulo não tinha
+    nenhum teste de integração ainda): `cliente`/`aberta_ha`/`avisar_em`/`situacao`.
+  Audiências e Publicações já tinham teste de ordenação de antes (não precisou criar). Verificado
+  com `node --check` em todos os arquivos (sintaxe ok) — não rodei os testes de verdade neste
+  ambiente (sem MySQL aqui); ficam pendentes de rodar na próxima bateria do usuário.
+
+- **REGRA NOVA (permanente, já incluída no `CLAUDE.md` seção 7):** toda novidade no sistema
+  precisa ter teste na bateria — a IA cria esse teste junto da mudança, sem esperar o usuário
+  pedir ou lembrar.

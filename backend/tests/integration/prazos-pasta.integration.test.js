@@ -331,6 +331,21 @@ test('listar (como a aba da pasta usa): filtro por processo, status calculado, d
   t.fim();
 });
 
+test('cabeçalho clicável (ordenar=prazo/vencimento): ordena crescente e decrescente; campo/direção inválidos mantêm a ordem padrão (vencimento)', async () => {
+  const proc = (await sql("INSERT INTO tblproc (pasta_id, numProc, NomeTituloProc, tipo_id, status_id, ativo, criado_por) SELECT pasta_id, '0000104-00.2026.5.15.0001', 'ORDENACAO PRAZOS', 1, 1, 1, 1 FROM tblproc WHERE id = ?", [F.proc])).insertId;
+  await criarPrazo({ processo_id: proc, data_inicio: dia(0), data_final: dia(10), descricao: 'Zebra' });
+  await criarPrazo({ processo_id: proc, data_inicio: dia(0), data_final: dia(5), descricao: 'Abelha' });
+  await criarPrazo({ processo_id: proc, data_inicio: dia(0), data_final: dia(20), descricao: 'Mamba' });
+  const lista = async (q) => ((await api().get(`/api/prazos?processo_id=${proc}&limite=50&${q}`)).body.dados.registros).map(x => x.descricao);
+  assert.deepEqual(await lista('ordenar=prazo&direcao=ASC'), ['Abelha', 'Mamba', 'Zebra']);
+  assert.deepEqual(await lista('ordenar=prazo&direcao=DESC'), ['Zebra', 'Mamba', 'Abelha']);
+  assert.deepEqual(await lista('ordenar=vencimento&direcao=ASC'), ['Abelha', 'Zebra', 'Mamba']);   // dia(5) < dia(10) < dia(20)
+  assert.deepEqual(await lista('ordenar=vencimento&direcao=DESC'), ['Mamba', 'Zebra', 'Abelha']);
+  // campo fora do mapa, ou direção inválida: cai no padrão (por vencimento, mais próximo primeiro)
+  assert.deepEqual(await lista('ordenar=coisa_inventada&direcao=ASC'), ['Abelha', 'Zebra', 'Mamba']);
+  assert.deepEqual(await lista('ordenar=prazo&direcao=lixo'), ['Abelha', 'Zebra', 'Mamba']);
+});
+
 test('histórico do prazo: criação, "fazendo", liberado, concluído/cancelado na ordem; prazo inexistente é 404', async () => {
   const t = juntar();
   const id = await criarPrazo();

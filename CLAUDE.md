@@ -146,6 +146,11 @@ pode depender de arquivo que não está no Git.
 
 ## 7. Bateria de testes (`node quality/run.mjs`)
 
+- **Toda novidade no sistema precisa ter teste na bateria** (regra fixada
+  21/12/2026): qualquer recurso novo (campo, tela, botão, ordenação,
+  rota, regra de negócio) só está pronto quando tiver teste de verdade
+  cobrindo ele — não basta não quebrar os testes já existentes. A IA cria
+  esse teste junto da própria mudança, sem precisar que o usuário peça.
 - **Teste pulado = REPROVADO.** Não usar `skip`/`todo`/`only`/`fixme`.
 - A bateria prepara o que precisa (npm, Chromium) em vez de pular/exigir
   instalação manual.

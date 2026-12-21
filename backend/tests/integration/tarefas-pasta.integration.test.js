@@ -272,6 +272,23 @@ test('listar: limite de 100 por página — a tela precisa conseguir buscar mais
   t.fim();
 });
 
+test('cabeçalho clicável (ordenar=tarefa/prioridade/vencimento): ordena crescente e decrescente (prioridade pela ordem de negócio, não alfabética); campo/direção inválidos mantêm o padrão', async () => {
+  const a = await nova({ titulo: 'Zebra', prioridade: 'normal', data_vencimento: dia(10) });
+  const b = await nova({ titulo: 'Abelha', prioridade: 'urgente', data_vencimento: dia(1) });
+  const c = await nova({ titulo: 'Mamba', prioridade: 'baixa', data_vencimento: dia(20) });
+  const lista = async (q) => (await api().get(`/api/tarefas?processo_id=${F.proc}&limite=50&${q}`)).body.dados.registros.map(x => x.titulo);
+  assert.deepEqual(await lista('ordenar=tarefa&direcao=ASC'), ['Abelha', 'Mamba', 'Zebra']);
+  assert.deepEqual(await lista('ordenar=tarefa&direcao=DESC'), ['Zebra', 'Mamba', 'Abelha']);
+  assert.deepEqual(await lista('ordenar=vencimento&direcao=ASC'), ['Abelha', 'Zebra', 'Mamba']);
+  // prioridade ASC = baixa, normal, urgente (ordem de negócio, não "Abelha/Mamba/Zebra" alfabética)
+  assert.deepEqual(await lista('ordenar=prioridade&direcao=ASC'), ['Mamba', 'Zebra', 'Abelha']);
+  assert.deepEqual(await lista('ordenar=prioridade&direcao=DESC'), ['Abelha', 'Zebra', 'Mamba']);
+  // campo fora do mapa, ou direção inválida: cai no padrão (não concluída, prioridade urgente→baixa, vencimento)
+  assert.deepEqual(await lista('ordenar=coisa_inventada&direcao=ASC'), ['Abelha', 'Zebra', 'Mamba']);
+  assert.deepEqual(await lista('ordenar=tarefa&direcao=lixo'), ['Abelha', 'Zebra', 'Mamba']);
+  await sql('DELETE FROM tarefas WHERE id IN (?, ?, ?)', [a, b, c]);
+});
+
 test('quem vê o quê: sem "ver todas" só as próprias e as do escritório; com a permissão vê todas e pode filtrar por pessoa; ações em tarefa de outra pessoa = 403', async () => {
   const t = juntar();
   await sql('DELETE FROM tarefas');

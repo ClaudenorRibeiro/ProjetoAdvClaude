@@ -225,6 +225,21 @@ test('filtros: etiqueta pessoal é de cada usuário; etiqueta do escritório só
   await sql('DELETE FROM processos_etiquetas_escritorio WHERE processo_id = ?', [P.c.id]);
 });
 
+test('cabeçalho clicável (ordenar=pasta/titulo/processos): ordena crescente e decrescente; sem ordenar válido mantém o padrão (maior pasta primeiro)', async () => {
+  const dasNossas = (r) => r.body.dados.registros.filter(x => [10, 20, 42].includes(Number(x.numPasta))).map(x => Number(x.numPasta));
+  assert.deepEqual(dasNossas(await listar('ordenar=pasta&direcao=ASC')), [10, 20, 42]);
+  assert.deepEqual(dasNossas(await listar('ordenar=pasta&direcao=DESC')), [42, 20, 10]);
+  // título: ALFA CAUSA TRABALHISTA (10) < BETA RECURSO (20, processo mais recente da pasta) < DELTA COM DINHEIRO (42)
+  assert.deepEqual(dasNossas(await listar('ordenar=titulo&direcao=ASC')), [10, 20, 42]);
+  assert.deepEqual(dasNossas(await listar('ordenar=titulo&direcao=DESC')), [42, 20, 10]);
+  // processos: só a pasta 20 tem 2 processos ativos (as outras têm 1) — fica nas pontas
+  assert.equal(dasNossas(await listar('ordenar=processos&direcao=DESC'))[0], 20);
+  assert.equal(dasNossas(await listar('ordenar=processos&direcao=ASC')).at(-1), 20);
+  // campo que não existe no mapa de ordenação, ou direção inválida, não derrubam a rota: cai no padrão (maior pasta primeiro)
+  assert.deepEqual(dasNossas(await listar('ordenar=coisa_inventada&direcao=ASC')), [42, 20, 10]);
+  assert.deepEqual(dasNossas(await listar('ordenar=pasta&direcao=lixo')), [42, 20, 10]);
+});
+
 // ------------------------------------------------------------------ buscar uma pasta
 test('buscar pasta: processos ativos com partes, peritos, assuntos ativos, OABs, vara, fórum, responsável e etiqueta', async () => {
   const r = await api().get(`/api/processos/pastas/${P.a.pastaId}`);

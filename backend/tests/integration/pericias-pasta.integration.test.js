@@ -287,6 +287,24 @@ test('listar: filtros (processo, status, datas), total, página negativa/lixo se
   t.fim();
 });
 
+test('cabeçalho clicável (ordenar=tipo/data_hora): ordena crescente e decrescente (data_hora junta data+hora); campo/direção inválidos mantêm o padrão', async () => {
+  const p1 = await nova({ processo_id: F.proc, tipo_pericia_id: F.tipoA, data: util(5), hora: '08:00', local: 'Local C7 - A-meio' });
+  const p2 = await nova({ processo_id: F.proc, tipo_pericia_id: F.tipoB, data: util(1), hora: '09:00', local: 'Local C7 - B-cedo' });
+  const p3 = await nova({ processo_id: F.proc, tipo_pericia_id: F.tipoA, data: util(10), hora: '10:00', local: 'Local C7 - A-tarde' });
+  const lista = async (q) => (await api().get(`/api/pericias?processo_id=${F.proc}&limite=50&${q}`)).body.dados.registros.map(x => x.local);
+  // tipo: "Engenharia C7" (p2) vem antes de "Médica C7" (p1, p3) na ordem alfabética
+  assert.equal((await lista('ordenar=tipo&direcao=ASC'))[0], 'Local C7 - B-cedo');
+  assert.equal((await lista('ordenar=tipo&direcao=DESC')).at(-1), 'Local C7 - B-cedo');
+  // data_hora: p2 (util(1)) < p1 (util(5)) < p3 (util(10))
+  assert.deepEqual(await lista('ordenar=data_hora&direcao=ASC'), ['Local C7 - B-cedo', 'Local C7 - A-meio', 'Local C7 - A-tarde']);
+  assert.deepEqual(await lista('ordenar=data_hora&direcao=DESC'), ['Local C7 - A-tarde', 'Local C7 - A-meio', 'Local C7 - B-cedo']);
+  // campo fora do mapa, ou direção inválida: cai no padrão (aguardando data primeiro, depois mais recente)
+  const padrao = await lista('');
+  assert.deepEqual(await lista('ordenar=coisa_inventada&direcao=ASC'), padrao);
+  assert.deepEqual(await lista('ordenar=tipo&direcao=lixo'), padrao);
+  await sql('DELETE FROM pericia WHERE id IN (?, ?, ?)', [p1, p2, p3]);
+});
+
 test('permissões: sem visualizar/cadastrar/alterar/excluir = 403 em cada ação e nada muda', async () => {
   const t = juntar();
   const id = await nova({ data: util(25) });
