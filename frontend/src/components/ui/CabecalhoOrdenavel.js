@@ -3,14 +3,15 @@ import React from 'react';
 // Cabeçalho de coluna clicável para ordenar uma lista (reaproveitado por Audiências, Pessoas,
 // Processos e outras telas): 1º clique ordena crescente (▲), 2º decrescente (▼), 3º volta à
 // ordem padrão. Quem chama controla o estado (`ordenacao`) e quem aplica a mudança (`onOrdenar`)
-// — este componente só desenha o <th> e a setinha.
+// — este componente só desenha o <th>; o indicador (⇅ parado, ▲/▼ ativo) é CSS (::after, em
+// Layout.css), não texto, pra não mudar o texto do cabeçalho que os testes conferem.
 export default function CabecalhoOrdenavel({ campo, ordenacao, onOrdenar, children, style }) {
   const ativo = ordenacao?.campo === campo;
-  const indicacao = ativo ? (ordenacao.direcao === 'ASC' ? ' ▲' : ' ▼') : '';
+  const classe = 'th-ordenavel' + (ativo ? ` th-ordenavel--${ordenacao.direcao === 'ASC' ? 'asc' : 'desc'}` : '');
   return (
     <th onClick={() => onOrdenar(campo)} title="Clique para ordenar: crescente, decrescente e ordem padrão"
-      style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap', ...style }}>
-      {children}{indicacao}
+      className={classe} style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap', ...style }}>
+      {children}
     </th>
   );
 }

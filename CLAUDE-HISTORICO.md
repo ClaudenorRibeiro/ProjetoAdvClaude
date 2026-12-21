@@ -679,6 +679,21 @@ Pendências de Documentos) ficam para sessões seguintes, uma de cada vez, por p
   bateria completa (sem MySQL neste ambiente) — pendente confirmação do usuário.
 - **As 6 telas pedidas estão concluídas.** Pedido do usuário levado ao Claude do SaaS, abaixo.
 
+- **Ícone "⇅" nas 7 telas com ordenação clicável (Audiências + as 6 pedidas) — pedido do usuário,
+  21/12/2026:** para o usuário saber que uma coluna pode ser clicada sem precisar passar o mouse
+  (o `title` só aparecia no hover). Indicador sempre visível: `⇅` cinza discreto quando a coluna
+  não está ativa, vira `▲`/`▼` quando ativa — do mesmo jeito de antes. **Decisão técnica
+  importante:** o indicador foi feito em CSS (`::after` em `Layout.css`, classes `.th-ordenavel` /
+  `.th-ordenavel--asc` / `.th-ordenavel--desc`), não como texto dentro do `<th>` — assim ele é só
+  visual e NÃO entra no texto do elemento, então os testes que conferem o texto exato do cabeçalho
+  (`toHaveText('Nome')`, etc., em várias telas) continuam batendo sem precisar mudar nenhum teste.
+  **Achado de acessibilidade, corrigido antes de fechar:** a primeira cor escolhida pro ícone
+  inativo (`#aab1bb`) não tinha contraste suficiente (ficaria abaixo de 4,5:1 contra o fundo do
+  cabeçalho) — trocada por `#5b6472`, cinza já usado em outros textos discretos do sistema.
+  `vite build` e `check-nomes-indefinidos.mjs` sem erro depois da correção. Não rodei a bateria
+  completa (sem MySQL neste ambiente) — pendente confirmação do usuário, de olho especialmente no
+  teste de acessibilidade (`qualidade.spec.js`).
+
 - **Levar ao Claude do SaaS (pedido do usuário):** esse recurso (ordenação clicável no cabeçalho)
   é um padrão de UX que pode valer a pena replicar lá também, se as listas do SaaS ainda não
   tiverem isso.

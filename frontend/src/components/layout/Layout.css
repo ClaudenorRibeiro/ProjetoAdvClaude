@@ -505,6 +505,24 @@ body {
   color: #444;
 }
 
+/* Cabeçalho de coluna clicável para ordenar (CabecalhoOrdenavel): o ícone/setinha é desenhado por
+   CSS (::after), não faz parte do texto do elemento — assim os testes que conferem o texto exato
+   do cabeçalho (ex.: toHaveText('Nome')) continuam batendo, sem precisar ignorar o indicador. */
+.th-ordenavel::after {
+  content: ' ⇅';
+  color: #5b6472; /* cinza já usado em outros textos discretos do sistema — contraste suficiente (4,5:1) */
+  margin-left: 4px;
+  font-weight: 400;
+}
+.th-ordenavel.th-ordenavel--asc::after {
+  content: ' ▲';
+  color: inherit;
+}
+.th-ordenavel.th-ordenavel--desc::after {
+  content: ' ▼';
+  color: inherit;
+}
+
 .tabela tr:hover td {
   background: var(--linha-hover, #eaf1fc);
 }
