@@ -614,6 +614,17 @@ Pendências de Documentos) ficam para sessões seguintes, uma de cada vez, por p
 - Verificado (as duas telas): `node --check` no backend, `vite build` e `check-nomes-indefinidos.mjs`
   sem erro. Não rodei a bateria completa (não há MySQL neste ambiente) — pendente o usuário
   confirmar na próxima bateria do Windows.
+- **Autocrítica corrigida na hora, a pedido do usuário:** eu tinha ESCRITO O MESMO `CabecalhoOrdenavel`
+  3 vezes (copiado em `Audiencias.js`, `Pessoas.js` e `Processos.js`) em vez de criar um componente
+  só e reaproveitar — e tinha registrado aqui, por suposição não conferida, que "o projeto não tem
+  um componente compartilhado pra isso". Falso: existe sim `frontend/src/components/ui/`, já usado
+  por `CampoPesquisa`, `SelectPesquisavel` etc. Corrigido: criado
+  `frontend/src/components/ui/CabecalhoOrdenavel.js` (recebe `campo`, `ordenacao`, `onOrdenar`,
+  `children`, `style`), e as 3 telas foram atualizadas para importar dali — removida a definição
+  local das 3 (sem deixar nada órfão; conferido com grep que não sobrou nenhuma cópia). O visual de
+  Audiências foi preservado exatamente igual (tinha um `fontSize: '14px'` próprio, que continua
+  sendo passado por `style` nas chamadas daquela tela). `vite build` e `check-nomes-indefinidos.mjs`
+  voltaram a passar depois da correção.
 - **Levar ao Claude do SaaS (pedido do usuário):** esse recurso (ordenação clicável no cabeçalho)
   é um padrão de UX que pode valer a pena replicar lá também, se as listas do SaaS ainda não
   tiverem isso.

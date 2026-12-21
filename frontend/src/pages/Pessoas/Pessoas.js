@@ -20,6 +20,7 @@ import { EtiquetaCelula, LegendaEtiquetasPessoais, useEtiquetasEscritorio, itemE
 import { linkWhatsApp } from '../../utils/whatsapp';
 import ModalCadastroRapidoParte from '../../components/ModalCadastroRapidoParte';
 import useEscFechar from '../../hooks/useEscFechar';
+import CabecalhoOrdenavel from '../../components/ui/CabecalhoOrdenavel';
 
 // Campos disponíveis para exportar em Excel (mesmas chaves do backend; sem campos de auditoria)
 const CAMPOS_EXPORT_FISICA = [
@@ -1409,14 +1410,6 @@ function CelulaQtdeProc({ qtde, onClick }) {
       </button>
     </td>
   );
-}
-
-// Cabeçalho de coluna clicável: 1º clique ordena crescente (▲), 2º decrescente (▼), 3º volta à ordem padrão.
-function CabecalhoOrdenavel({ campo, ordenacao, onOrdenar, children, style }) {
-  const ativo = ordenacao?.campo === campo;
-  const indicacao = ativo ? (ordenacao.direcao === 'ASC' ? ' ▲' : ' ▼') : '';
-  return <th onClick={() => onOrdenar(campo)} title="Clique para ordenar: crescente, decrescente e ordem padrão"
-    style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap', ...style }}>{children}{indicacao}</th>;
 }
 
 function TabelaFisicas({ lista, onEditar, onVerDetalhes, onExcluir, onVerProcessos, onAnotacoes, onEnviarEmail, onEnviarZap, onEnviarSMS, smsAtivo, onCopiarMultiplos, onCopiarEmailMultiplos, catEscritorio = [], podeEtiquetar = false, onEtiquetar, modulo = 'pessoas_fisicas', onAbrirHistorico, modoUnificar, selecionados = [], onToggleSel, ordenacao, onOrdenar }) {

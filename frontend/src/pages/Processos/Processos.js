@@ -17,6 +17,7 @@ import useEscFechar from '../../hooks/useEscFechar';
 import { buscarEnderecoPorCep } from '../../utils/cep';
 import ModalCadastroRapidoParte from '../../components/ModalCadastroRapidoParte';
 import SelectPesquisavel from '../../components/ui/SelectPesquisavel';
+import CabecalhoOrdenavel from '../../components/ui/CabecalhoOrdenavel';
 import { ModalNovoFreela } from '../Audiencias/Audiencias';
 
 // Lista combinada de usuários + advogados avulsos, para o seletor de OABs do processo.
@@ -112,13 +113,6 @@ export default function Processos() {
         : { campo: '', direcao: '' });
   }
 
-  function CabecalhoOrdenavel({ campo, children, style }) {
-    const ativo = ordenacao.campo === campo;
-    const indicacao = ativo ? (ordenacao.direcao === 'ASC' ? ' ▲' : ' ▼') : '';
-    return <th onClick={() => alternarOrdenacao(campo)} title="Clique para ordenar: crescente, decrescente e ordem padrão"
-      style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap', ...style }}>{children}{indicacao}</th>;
-  }
-
   useEffect(() => { carregar(); }, [carregar]);
 
   // Debounce da busca: consulta só 350ms após parar de digitar (evita 1 consulta por tecla)
@@ -195,11 +189,11 @@ export default function Processos() {
             <table className="tabela tabela-sticky">
               <thead>
                 <tr>
-                  <CabecalhoOrdenavel campo="pasta">Pasta</CabecalhoOrdenavel>
-                  <CabecalhoOrdenavel campo="titulo">Título (Partes)</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="pasta" ordenacao={ordenacao} onOrdenar={alternarOrdenacao}>Pasta</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="titulo" ordenacao={ordenacao} onOrdenar={alternarOrdenacao}>Título (Partes)</CabecalhoOrdenavel>
                   <th>Tipo</th>
                   <th>Status</th>
-                  <CabecalhoOrdenavel campo="processos" style={{ textAlign: 'center' }}>Processos</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="processos" ordenacao={ordenacao} onOrdenar={alternarOrdenacao} style={{ textAlign: 'center' }}>Processos</CabecalhoOrdenavel>
                   <th style={{ textAlign: 'center' }}>Etiq. Pessoal</th>
                   <th style={{ textAlign: 'center' }}>Etiq. Escrit.</th>
                   <th>Ações</th>

@@ -17,6 +17,7 @@ import VaraInfo from '../../components/VaraInfo';
 import NumeroProcessoCopiavel from '../../components/NumeroProcessoCopiavel';
 import SeletorData from '../../components/ui/SeletorData';
 import CampoPesquisa from '../../components/ui/CampoPesquisa';
+import CabecalhoOrdenavel from '../../components/ui/CabecalhoOrdenavel';
 import { ModalAcordo } from '../Financeiro/Financeiro';
 import { ModalNovoPrazo } from '../Prazos/Prazos';
 import { ModalTarefa } from '../Tarefas/Tarefas';
@@ -135,13 +136,6 @@ export default function Audiencias() {
       ? { campo, direcao: 'ASC' }
       : atual.direcao === 'ASC' ? { campo, direcao: 'DESC' }
         : { campo: '', direcao: '' });
-  }
-
-  function CabecalhoOrdenavel({ campo, children }) {
-    const ativo = ordenacao.campo === campo;
-    const indicacao = ativo ? (ordenacao.direcao === 'ASC' ? ' ▲' : ' ▼') : '';
-    return <th onClick={() => alternarOrdenacao(campo)} title="Clique para ordenar: crescente, decrescente e ordem padrão"
-      style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap', fontSize: '14px' }}>{children}{indicacao}</th>;
   }
 
   // Só audiências que ainda vão acontecer (agendada/adiada) entram no lote — mesma regra do botão individual.
@@ -318,15 +312,15 @@ export default function Audiencias() {
                         aria-label="Selecionar todas (agendadas/adiadas)" title="Selecionar todas (agendadas/adiadas)" />
                     </th>
                   )}
-                  <CabecalhoOrdenavel campo="processo">Processo</CabecalhoOrdenavel>
-                  <CabecalhoOrdenavel campo="pasta">Pasta</CabecalhoOrdenavel>
-                  <CabecalhoOrdenavel campo="titulo">Título do Processo</CabecalhoOrdenavel>
-                  <CabecalhoOrdenavel campo="tipo">Tipo</CabecalhoOrdenavel>
-                  <CabecalhoOrdenavel campo="data_hora">Data / Hora</CabecalhoOrdenavel>
-                  <CabecalhoOrdenavel campo="vara">Vara</CabecalhoOrdenavel>
-                  <CabecalhoOrdenavel campo="modalidade">Modalidade</CabecalhoOrdenavel>
-                  <CabecalhoOrdenavel campo="responsavel">Responsável</CabecalhoOrdenavel>
-                  <CabecalhoOrdenavel campo="status">Status</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="processo" ordenacao={ordenacao} onOrdenar={alternarOrdenacao} style={{ fontSize: '14px' }}>Processo</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="pasta" ordenacao={ordenacao} onOrdenar={alternarOrdenacao} style={{ fontSize: '14px' }}>Pasta</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="titulo" ordenacao={ordenacao} onOrdenar={alternarOrdenacao} style={{ fontSize: '14px' }}>Título do Processo</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="tipo" ordenacao={ordenacao} onOrdenar={alternarOrdenacao} style={{ fontSize: '14px' }}>Tipo</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="data_hora" ordenacao={ordenacao} onOrdenar={alternarOrdenacao} style={{ fontSize: '14px' }}>Data / Hora</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="vara" ordenacao={ordenacao} onOrdenar={alternarOrdenacao} style={{ fontSize: '14px' }}>Vara</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="modalidade" ordenacao={ordenacao} onOrdenar={alternarOrdenacao} style={{ fontSize: '14px' }}>Modalidade</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="responsavel" ordenacao={ordenacao} onOrdenar={alternarOrdenacao} style={{ fontSize: '14px' }}>Responsável</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="status" ordenacao={ordenacao} onOrdenar={alternarOrdenacao} style={{ fontSize: '14px' }}>Status</CabecalhoOrdenavel>
                   <th style={{ textAlign: 'center', fontSize: '14px' }}>Etiq. Pessoal</th><th style={{ fontSize: '14px' }}>Ações</th>
                 </tr>
               </thead>
