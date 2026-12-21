@@ -20,6 +20,7 @@ import SelectPesquisavel from '../../components/ui/SelectPesquisavel';
 import SelectComCRUD from '../../components/ui/SelectComCRUD';
 import CampoPesquisa from '../../components/ui/CampoPesquisa';
 import PerguntaDasVigilancias from '../../components/PerguntaDasVigilancias';
+import CabecalhoOrdenavel from '../../components/ui/CabecalhoOrdenavel';
 
 // Status calculados pela data — concluido/cancelado são os únicos armazenados no banco
 // 'fazendo' é filtro auxiliar que mostra prazos ativos com alguém fazendo
@@ -81,17 +82,26 @@ export default function Prazos() {
   const [prazoHistorico, setPrazoHistorico]     = useState(null); // prazo selecionado para ver histórico
   const [prazoVerPub, setPrazoVerPub]           = useState(null); // publicacao_id p/ ler a publicação de origem
   const [confirmar, setConfirmar]               = useState(null);
+  const [ordenacao, setOrdenacao]               = useState({ campo: '', direcao: '' }); // cabeçalho clicável
 
   const LIMITE = 100;
 
   const carregar = useCallback(async () => {
     setCarregando(true);
     try {
-      const { data } = await prazosAPI.listar({ ...filtros, limite: LIMITE });
+      const { data } = await prazosAPI.listar({ ...filtros, limite: LIMITE, ordenar: ordenacao.campo, direcao: ordenacao.direcao });
       if (data.ok) { setLista(data.dados.registros); setTotal(data.dados.total); }
     } catch { toast.error('Erro ao carregar prazos'); }
     finally { setCarregando(false); }
-  }, [filtros]);
+  }, [filtros, ordenacao]);
+
+  // Clique no cabeçalho da coluna: 1º clique ordena crescente, 2º decrescente, 3º volta à ordem padrão.
+  function alternarOrdenacao(campo) {
+    setOrdenacao(atual => atual.campo !== campo
+      ? { campo, direcao: 'ASC' }
+      : atual.direcao === 'ASC' ? { campo, direcao: 'DESC' }
+        : { campo: '', direcao: '' });
+  }
 
   useEffect(() => { carregar(); }, [carregar]);
   useEffect(() => { prazosAPI.tipos().then(r => setTipos(r.data.dados)); }, []);
@@ -214,8 +224,14 @@ export default function Prazos() {
             <table className="tabela tabela-sticky">
               <thead>
                 <tr>
-                  <th>Processo</th><th>Pasta</th><th>Prazo</th><th>Vencimento</th>
-                  <th>Dias</th><th>Responsável</th><th>Quem faz</th><th>Status</th>
+                  <CabecalhoOrdenavel campo="processo" ordenacao={ordenacao} onOrdenar={alternarOrdenacao}>Processo</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="pasta" ordenacao={ordenacao} onOrdenar={alternarOrdenacao}>Pasta</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="prazo" ordenacao={ordenacao} onOrdenar={alternarOrdenacao}>Prazo</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="vencimento" ordenacao={ordenacao} onOrdenar={alternarOrdenacao}>Vencimento</CabecalhoOrdenavel>
+                  <th>Dias</th>
+                  <CabecalhoOrdenavel campo="responsavel" ordenacao={ordenacao} onOrdenar={alternarOrdenacao}>Responsável</CabecalhoOrdenavel>
+                  <th>Quem faz</th>
+                  <CabecalhoOrdenavel campo="status" ordenacao={ordenacao} onOrdenar={alternarOrdenacao}>Status</CabecalhoOrdenavel>
                   <th style={{ textAlign: 'center' }}>Etiq. Pessoal</th><th>Ações</th>
                 </tr>
               </thead>

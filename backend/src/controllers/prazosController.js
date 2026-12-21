@@ -253,6 +253,19 @@ async function listar(req, res) {
 
     const { limite: limitInt, offset: offsetInt } = paginacao(req.query, { limitePadrao: 30 });   // página/limite ruins viram o padrão (nunca erro de SQL)
 
+    // Cabeçalho clicável da tela (Processo, Pasta, Prazo, Vencimento, Responsável, Status). Sem
+    // coluna escolhida, continua valendo a ordem padrão de sempre (vencimento + prioridade do
+    // status). "status" é o apelido do CASE calculado mais abaixo — o MySQL aceita ORDER BY por
+    // apelido.
+    const ordenacoesPrazo = {
+      processo: 'pr.numProc', pasta: 'pa.numPasta', prazo: 'pp.descricao',
+      vencimento: 'pp.data_vencimento', responsavel: 'u.nome', status: 'status',
+    };
+    const { ordenar, direcao } = req.query;
+    const ordemEscolhida = ordenacoesPrazo[ordenar] && (direcao === 'ASC' || direcao === 'DESC')
+      ? `${ordenacoesPrazo[ordenar]} ${direcao}`
+      : null;
+
     const [rows] = await pool.execute(
       `SELECT pp.id, pp.descricao, pp.data_inicio, pp.data_vencimento, pp.hora_agenda,
               pp.quantidade, pp.tipo_dias, pp.delegado_para, pp.publicacao_id,
@@ -285,7 +298,7 @@ async function listar(req, res) {
        JOIN tblproc pr            ON pp.processo_id = pr.id
        JOIN tblpasta pa           ON pr.pasta_id = pa.id
        ${where}
-       ORDER BY
+       ORDER BY ${ordemEscolhida || `
          pp.data_vencimento ASC,
          CASE
            WHEN pp.status NOT IN ('concluido','cancelado') AND pp.data_vencimento < CURDATE()  THEN 1
@@ -294,7 +307,7 @@ async function listar(req, res) {
            WHEN pp.status NOT IN ('concluido','cancelado') AND pp.data_vencimento > CURDATE()  THEN 4
            WHEN pp.status = 'concluido'                                                        THEN 5
            ELSE 6
-         END ASC
+         END ASC`}
        LIMIT ${limitInt} OFFSET ${offsetInt}`,
       [req.usuario.id, ...params]
     );

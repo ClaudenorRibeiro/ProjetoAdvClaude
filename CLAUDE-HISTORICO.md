@@ -625,6 +625,19 @@ Pendências de Documentos) ficam para sessões seguintes, uma de cada vez, por p
   Audiências foi preservado exatamente igual (tinha um `fontSize: '14px'` próprio, que continua
   sendo passado por `style` nas chamadas daquela tela). `vite build` e `check-nomes-indefinidos.mjs`
   voltaram a passar depois da correção.
+- **Prazos (3ª de 6 telas):** colunas escolhidas **Processo**, **Pasta**, **Prazo** (descrição),
+  **Vencimento**, **Responsável** e **Status** — fora "Dias" (é só a conta feita a partir do
+  Vencimento, ordenar por ele dá o mesmo resultado de ordenar por Vencimento), "Quem faz" (estado
+  temporário, nem sempre preenchido) e Etiq. Pessoal/Ações. Backend (`prazosController.js`,
+  `listar`): mesmo padrão — mapa `ordenacoesPrazo`, e quando `ordenar`/`direcao` não vêm válidos
+  continua valendo a ordem padrão de sempre (vencimento + prioridade do status, mais complexa que
+  as outras telas, por isso ficou como um "ou" dentro do próprio `ORDER BY` em vez de substituir a
+  query toda). Frontend (`Prazos.js`): já importa o `CabecalhoOrdenavel` compartilhado (sem
+  duplicar), estado `ordenacao` próprio (separado do objeto `filtros` que já existia).
+- Verificado (Prazos): `node --check`, `vite build` e `check-nomes-indefinidos.mjs` sem erro;
+  conferido que não há teste e2e checando o texto exato do cabeçalho dessa tela (não quebra nada).
+  Não rodei a bateria completa (sem MySQL neste ambiente) — pendente confirmação do usuário.
+
 - **Levar ao Claude do SaaS (pedido do usuário):** esse recurso (ordenação clicável no cabeçalho)
   é um padrão de UX que pode valer a pena replicar lá também, se as listas do SaaS ainda não
   tiverem isso.
