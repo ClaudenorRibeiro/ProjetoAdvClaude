@@ -870,3 +870,43 @@ Lista completa do que foi corrigido, nesta ordem (parceiros primeiro, como pedid
   7 pela colisão de `aria-label` "Status"). `npm audit` caiu de 9 para 4 vulnerabilidades no
   backend (0 crítica em ambos, frontend sem mudança) — não investigado nesta sessão, provavelmente
   atualização automática de dependência transitiva; registrar caso vire assunto futuro.
+
+## 17. Varredura de cobertura por SETOR do sistema (22/12/2026) — Agenda ganhou teste próprio
+
+Depois de fechar a auditoria dos últimos 30 dias, o usuário pediu uma varredura mais ampla:
+existe algum SETOR inteiro do sistema sem cobertura de teste (não só mudanças recentes)? Achados
+confirmados no código: "Minhas Etiquetas" (`ModalAparencia.js`), integração com Google Agenda,
+`GET /public/info` e o relógio do servidor em Configurações estavam sem nenhum teste; a tela de
+Agenda (compromissos) tinha só um teste genérico de validação, sem permissões, "ver todos",
+baixa, nem o convite do Google. Começando pela Agenda (pedido do usuário):
+
+- **`backend/tests/integration/agenda.integration.test.js` (ARQUIVO NOVO)** — cobre o que faltava
+  de verdade: `dia_todo` zera as horas; delegar define o dono; usuário comum não agenda no
+  passado (admin pode); listar com filtro de/até, modo "escritório" (só compartilhados) e modo
+  usuário (comum só vê o que é seu — mesmo tentando passar `usuario_id` de outra pessoa, o
+  servidor ignora); a permissão granular `agenda.ver_todos` (mesma regra já usada em
+  Tarefas/Prazos); editar/excluir/dar baixa só pelo criador, pelo delegado ou pelo admin (terceiro
+  é recusado); dar baixa alterna concluído/reaberto e grava quem/quando; `/agenda/usuarios` nunca
+  lista inativo nem o superusuário; 401 sem login em todas as rotas.
+- **O ponto principal — Google Agenda (nunca testado antes):** usando o mesmo truque do
+  `nfseService.enviarNfse` (trocar a função por uma de mentira, sem precisar de e-mail/rede
+  reais) — mas aqui o alvo certo é `agendaGoogleService.enviarConviteEvento` (acessado por
+  `agendaGoogle.enviarConviteEvento(...)`, não por `require('...').enviarEmail` desestruturado,
+  que não seria substituível de fora). Confere: só dispara o convite para quem TEM o Google
+  Agenda ativado (`google_agenda_ativo=1` e e-mail cadastrado); ao editar mudando o delegado,
+  cancela no dono antigo e manda no novo (só se o novo também tiver ativado); excluir cancela.
+- **`backend/tests/unit/agenda-google-service.test.js` (ARQUIVO NOVO)** — as funções puras de
+  montar o `.ics` (`montarIcs`, `uidEvento`), nunca testadas: UID determinístico; evento com
+  horário usa `TZID` e leva o bloco de fuso; evento "dia todo" usa só a data (o `DTEND` é o dia
+  SEGUINTE, por regra do formato) e não leva fuso; cancelamento vira `STATUS:CANCELLED`; hora de
+  término ausente vira "início + 1h" (inclusive virada de dia, 23h→00h); texto com `;`, `,`, `\`
+  e quebra de linha é escapado (nunca quebra o arquivo); aceita `Date` do MySQL além de string.
+- **Achado técnico ao escrever o teste:** `agenda-google-service.test.js` é só mecanismo puro (sem
+  banco) — não deve chamar `carregarAmbienteTeste()` (isso já tinha sido feito certo em
+  `nfse-service.test.js` antes; copiei esse padrão depois de ver o teste falhar aqui por exigir
+  variáveis de banco de teste que um teste puro não precisa).
+- Verificado: `node --check`, suíte rápida completa (183/183, os 176 de antes + 7 novos),
+  `check-nomes-indefinidos` e o app carregando. Teste de integração (MySQL real) não pôde ser
+  EXECUTADO neste ambiente — só a sintaxe foi conferida; fica pendente da próxima bateria.
+- **Pendente (ainda não feito):** "Minhas Etiquetas", `/public/info` e o relógio do servidor —
+  o usuário só pediu pra começar pela Agenda; os outros 3 ficam para quando ele pedir.
