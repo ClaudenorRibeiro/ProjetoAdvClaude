@@ -157,7 +157,12 @@ test('@critical Permissão e emissão: só quem tem "Notas Fiscais" vê a aba/o 
   await page.keyboard.press('Escape');
 
   // --- com permissão: aparece só na parcela paga, não na pendente ---
-  await page.goto('/login'); // sai da sessão anterior antes de logar com outro usuário
+  // Causa real do travamento anterior (confirmada lendo App.js: RotaPublica redireciona pra /dashboard
+  // quando já há usuário logado): só navegar para /login NÃO desloga — o token antigo continua no
+  // localStorage, então /login redireciona de volta pro dashboard e "Seu login" nunca aparece, travando
+  // loginPelaTela até estourar o tempo. Precisa limpar o storage antes (mesmo padrão já usado em
+  // aviso-andamentos.spec.js para trocar de usuário na mesma aba).
+  await page.evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
   await loginPelaTela(page, 'nfse_autorizado');
   await abrirPorProcesso(page);
   await expect(page.getByRole('button', { name: 'Notas Fiscais', exact: true })).toBeVisible();
