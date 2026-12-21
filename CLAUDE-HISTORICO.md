@@ -585,8 +585,9 @@ Pendências de Documentos o mesmo recurso que já existia em Audiências — cli
 da coluna ordena a lista (1º clique crescente ▲, 2º decrescente ▼, 3º volta à ordem padrão),
 com o servidor devolvendo os dados já na ordem certa (não é só client-side).
 
-**Feito nesta sessão: só a tela de Pessoas** (as outras 5 ficam para sessões seguintes, uma de
-cada vez, por pedido do usuário — "uma tela por vez").
+**Feito nesta sessão: Pessoas e Processos (2 de 6)** — as outras 4 (Prazos, Tarefas, Perícias,
+Pendências de Documentos) ficam para sessões seguintes, uma de cada vez, por pedido do usuário
+— "uma tela por vez".
 
 - Colunas escolhidas (com a concordância do usuário, não todas as colunas — CPF/CNPJ/Telefone/
   E-mail e "Etiq. Escrit." ficaram de fora por não terem utilidade real de ordenação): **Nome** e
@@ -600,9 +601,19 @@ cada vez, por pedido do usuário — "uma tela por vez").
   (Física ↔ Jurídica usam colunas diferentes). Confirmado que os testes e2e existentes
   (`pessoas-lista.spec.js`) continuam batendo com o texto exato dos cabeçalhos (a setinha só
   aparece quando a coluna está ativa, texto padrão continua igual).
-- Verificado: `node --check` no backend, `vite build` e `check-nomes-indefinidos.mjs` sem erro.
-  Não rodei a bateria completa (não há MySQL neste ambiente) — pendente o usuário confirmar na
-  próxima bateria do Windows.
+- **Processos (Lista de Processos):** colunas escolhidas **Pasta**, **Título (Partes)** e
+  **Processos** (quantidade) — deixei Tipo, Status, Etiq. Pessoal e Etiq. Escrit. de fora (Tipo e
+  Status só aparecem quando TODOS os processos da pasta têm o mesmo valor, viram nulos com
+  frequência — não dá uma ordenação confiável; os outros dois são cor/categoria). Backend
+  (`processosController.js`, `listarPastas`): mesmo padrão, mapa `ordenacoesPasta` com
+  `pa.numPasta`/`titulo_proc`/`total_processos` (os dois últimos são apelidos do próprio SELECT —
+  o MySQL aceita `ORDER BY` por apelido), ordem padrão preservada (`pa.numPasta DESC`) quando não
+  vem `ordenar`/`direcao` válidos. Frontend (`Processos.js`): mesmo componente `CabecalhoOrdenavel`
+  duplicado localmente (mesmo padrão de Audiências/Pessoas — o projeto não tem um componente
+  compartilhado pra isso, cada tela tem o seu).
+- Verificado (as duas telas): `node --check` no backend, `vite build` e `check-nomes-indefinidos.mjs`
+  sem erro. Não rodei a bateria completa (não há MySQL neste ambiente) — pendente o usuário
+  confirmar na próxima bateria do Windows.
 - **Levar ao Claude do SaaS (pedido do usuário):** esse recurso (ordenação clicável no cabeçalho)
   é um padrão de UX que pode valer a pena replicar lá também, se as listas do SaaS ainda não
   tiverem isso.

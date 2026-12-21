@@ -120,6 +120,14 @@ async function listarPastas(req, res) {
     const params = [];
     let where = 'WHERE 1=1';
 
+    // Cabeçalho clicável da tela (Pasta, Título, Processos). "titulo_proc" e "total_processos" são
+    // apelidos do SELECT principal lá embaixo — o MySQL aceita ORDER BY por apelido da consulta.
+    const ordenacoesPasta = { pasta: 'pa.numPasta', titulo: 'titulo_proc', processos: 'total_processos' };
+    const { ordenar, direcao } = req.query;
+    const ordemPasta = (ordenacoesPasta[ordenar] && (direcao === 'ASC' || direcao === 'DESC'))
+      ? `${ordenacoesPasta[ordenar]} ${direcao}`
+      : 'pa.numPasta DESC';
+
     // Exibe apenas pastas que têm pelo menos um processo ativo
     where += ` AND EXISTS (SELECT 1 FROM tblproc p WHERE p.pasta_id = pa.id AND p.ativo = 1)`;
 
@@ -317,7 +325,7 @@ async function listarPastas(req, res) {
                   WHERE pr3.pasta_id = pa.id AND pr3.ativo = 1 AND TRIM(sp3.nome) = 'Acordo') AS status_acordo
        FROM tblpasta pa
        ${where}
-       ORDER BY pa.numPasta DESC
+       ORDER BY ${ordemPasta}
        LIMIT ${limitInt} OFFSET ${offsetInt}`,
       [req.usuario?.id || 0, ...params]
     );

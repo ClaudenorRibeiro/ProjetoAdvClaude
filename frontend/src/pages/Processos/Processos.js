@@ -54,6 +54,7 @@ export default function Processos() {
   const [busca, setBusca]           = useState('');     // termo já aplicado (usado na consulta)
   const [buscaInput, setBuscaInput] = useState('');     // texto digitado na caixa (instantâneo)
   const [pagina, setPagina]         = useState(1);
+  const [ordenacao, setOrdenacao]   = useState({ campo: '', direcao: '' }); // cabeçalho clicável (Pasta, Título, Processos)
   const [carregando, setCarregando] = useState(false);
   const [modalAberto, setModalAberto] = useState(false);
   const [etqDefs, setEtqDefs]       = useState([]); // etiquetas pessoais do usuário no módulo "pastas"
@@ -90,16 +91,33 @@ export default function Processos() {
         etiqueta: filtroEtiqueta || undefined,
         etiquetaEscritorio: filtroEsc || undefined,
         assuntos: filtroAssuntos.length ? filtroAssuntos.join(',') : undefined,
+        ordenar: ordenacao.campo,
+        direcao: ordenacao.direcao,
       });
       if (data.ok) { setLista(data.dados.registros); setTotal(data.dados.total); }
     } catch { toast.error('Erro ao carregar processos'); }
     finally { setCarregando(false); }
-  }, [busca, pagina, filtroEtiqueta, filtroEsc, filtroAssuntos]);
+  }, [busca, pagina, filtroEtiqueta, filtroEsc, filtroAssuntos, ordenacao]);
 
   // Liga/desliga os filtros por etiqueta e volta para a primeira página.
   function aplicarFiltroEtiqueta(slot) { setFiltroEtiqueta(slot); setPagina(1); }
   function aplicarFiltroEsc(slot)      { setFiltroEsc(slot); setPagina(1); }
   function aplicarFiltroAssuntos(ids)  { setFiltroAssuntos(ids); setPagina(1); }
+
+  // Clique no cabeçalho da coluna: 1º clique ordena crescente, 2º decrescente, 3º volta à ordem padrão.
+  function alternarOrdenacao(campo) {
+    setOrdenacao(atual => atual.campo !== campo
+      ? { campo, direcao: 'ASC' }
+      : atual.direcao === 'ASC' ? { campo, direcao: 'DESC' }
+        : { campo: '', direcao: '' });
+  }
+
+  function CabecalhoOrdenavel({ campo, children, style }) {
+    const ativo = ordenacao.campo === campo;
+    const indicacao = ativo ? (ordenacao.direcao === 'ASC' ? ' ▲' : ' ▼') : '';
+    return <th onClick={() => alternarOrdenacao(campo)} title="Clique para ordenar: crescente, decrescente e ordem padrão"
+      style={{ cursor: 'pointer', userSelect: 'none', whiteSpace: 'nowrap', ...style }}>{children}{indicacao}</th>;
+  }
 
   useEffect(() => { carregar(); }, [carregar]);
 
@@ -177,11 +195,11 @@ export default function Processos() {
             <table className="tabela tabela-sticky">
               <thead>
                 <tr>
-                  <th>Pasta</th>
-                  <th>Título (Partes)</th>
+                  <CabecalhoOrdenavel campo="pasta">Pasta</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="titulo">Título (Partes)</CabecalhoOrdenavel>
                   <th>Tipo</th>
                   <th>Status</th>
-                  <th style={{ textAlign: 'center' }}>Processos</th>
+                  <CabecalhoOrdenavel campo="processos" style={{ textAlign: 'center' }}>Processos</CabecalhoOrdenavel>
                   <th style={{ textAlign: 'center' }}>Etiq. Pessoal</th>
                   <th style={{ textAlign: 'center' }}>Etiq. Escrit.</th>
                   <th>Ações</th>
