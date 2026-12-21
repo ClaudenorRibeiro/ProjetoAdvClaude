@@ -910,3 +910,32 @@ baixa, nem o convite do Google. Começando pela Agenda (pedido do usuário):
   EXECUTADO neste ambiente — só a sintaxe foi conferida; fica pendente da próxima bateria.
 - **Pendente (ainda não feito):** "Minhas Etiquetas", `/public/info` e o relógio do servidor —
   o usuário só pediu pra começar pela Agenda; os outros 3 ficam para quando ele pedir.
+
+- **Continuação (22/12/2026) — os outros 3 achados da varredura também ganharam teste:**
+  - **`backend/tests/integration/etiquetas.integration.test.js` (ARQUIVO NOVO)** — ao investigar
+    "Minhas Etiquetas" vi que o buraco era maior do que o achado original: além da configuração
+    PESSOAL (nunca testada), o CATÁLOGO do escritório em módulos SEM vínculo de status (só
+    "processos" tem; "pessoas" não) e o "uso"/histórico também não tinham nenhum teste — só a cor
+    automática "Acordo" e a etiqueta de "processos" com vínculo de status (que já tinham teste em
+    outros arquivos) estavam cobertas. Cobre: pessoal (listar/salvar as 5, cada usuário só mexe nas
+    suas, slot em uso trava a cor mas libera o nome, tentar remover/mudar cor de slot em uso é
+    ignorado); escritório (só admin salva o catálogo, todo mundo lê, mesma trava de slot em uso,
+    `status_id` inválido ou de status inativo vira "sem vínculo" sem derrubar o salvamento, o "uso"
+    do módulo "pessoas" soma física+jurídica, histórico em ordem com quem fez, permissão
+    `etiqueta_escritorio > alterar` por módulo). **Achado ao escrever o teste (não é bug, é um
+    detalhe real da arquitetura):** a tela só usa os catálogos "processos" e "pessoas" (nunca
+    "pessoas_fisicas"/"pessoas_juridicas" direto) — `listarSlotsEmUsoEscritorio` só soma as tabelas
+    de marcação que `CATALOGO_TABELAS_USO` mapeia pra cada um desses 2 catálogos; pedir o "uso" de
+    "pessoas_juridicas" direto sempre devolve vazio, mesmo com marcações reais (não é a chave certa
+    pra essa consulta) — o teste foi ajustado pra usar a chave real ("pessoas") depois de eu mesmo
+    cair nesse detalhe ao escrever a primeira versão.
+  - **`backend/tests/integration/public-info-hora-servidor.integration.test.js` (ARQUIVO NOVO)** —
+    `GET /public/info` (tela de login): devolve só nome/logo/título da aba, nunca mais nada do
+    escritório, sem exigir login, e tem um padrão seguro quando não há nenhuma configuração
+    gravada. `GET /configuracoes/servidor-hora`: só administrador (403 pra comum, 401 sem login),
+    devolve ISO em UTC + fuso IANA + sigla, e a hora bate com "agora" de verdade.
+  - Verificado: `node --check` em todos, suíte rápida 183/183 (sem mudança — são só integração,
+    que precisa de MySQL real), `check-nomes-indefinidos` e o app carregando. Testes de integração
+    não executados neste ambiente (sem MySQL aqui) — pendentes da próxima bateria completa.
+  - **Os 4 setores achados na varredura de 22/12/2026 agora têm teste dedicado: Agenda + Google
+    Agenda, Minhas Etiquetas + catálogo do escritório, `/public/info` e o relógio do servidor.**
