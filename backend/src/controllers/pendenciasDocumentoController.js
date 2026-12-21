@@ -168,6 +168,18 @@ async function listar(req, res) {
       params.push(`%${escaparLike(buscaLida.valor)}%`);        // "%" e "_" digitados são procurados como texto
     }
 
+    // Cabeçalho clicável da tela (Cliente, Aberta há, Avisar em, Situação). "Documentos pendentes"
+    // e "Responsáveis" ficam de fora (são listas de nomes concatenadas, sem valor único pra
+    // ordenar), e "Recebidos" também (é uma fração "x/y", não um número isolado com sentido de
+    // ordem). Os 3 primeiros usam apelido do próprio SELECT (o MySQL aceita ORDER BY por apelido).
+    const { ordenar, direcao } = req.query;
+    const ordenacoesPendencia = {
+      cliente: 'cliente_nome', aberta_ha: 'dias_aberta', avisar_em: 'proxima_data_aviso', situacao: 'pd.status',
+    };
+    const ordemEscolhida = ordenacoesPendencia[ordenar] && (direcao === 'ASC' || direcao === 'DESC')
+      ? `${ordenacoesPendencia[ordenar]} ${direcao}`
+      : '(proxima_data_aviso IS NULL), proxima_data_aviso ASC, pd.criado_em DESC';
+
     const [rows] = await pool.execute(
       `SELECT pd.id, pd.tipo_pessoa, pd.pessoa_id,
               pd.observacao, pd.status, pd.criado_em,
@@ -191,7 +203,7 @@ async function listar(req, res) {
                 WHERE i.pendencia_id = pd.id AND i.recebido = 0) AS documentos_pendentes
          FROM pendencia_documento pd
          ${where}
-        ORDER BY (proxima_data_aviso IS NULL), proxima_data_aviso ASC, pd.criado_em DESC`,
+        ORDER BY ${ordemEscolhida}`,
       params
     );
 

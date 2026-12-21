@@ -662,6 +662,23 @@ Pendências de Documentos) ficam para sessões seguintes, uma de cada vez, por p
   tabela DIFERENTE (a aba Perícias dentro da pasta do processo, em `PastaDetalhe.js` — não é esta
   tela). Não rodei a bateria completa (sem MySQL neste ambiente) — pendente confirmação do usuário.
 
+- **Pendências de Documentos (6ª e última das 6 telas pedidas):** colunas escolhidas **Cliente**,
+  **Aberta há**, **Avisar em** e **Situação** — "Documentos pendentes" e "Responsáveis" ficaram de
+  fora (são listas de nomes concatenadas, sem um valor único com sentido de ordem) e "Recebidos"
+  também (é uma fração "x/y", não um número isolado). Essa tela é diferente das outras 5: **não tem
+  paginação nenhuma** (o próprio endpoint sempre devolveu a lista inteira, sem `LIMIT`/`OFFSET` nem
+  `total`) — então só mudou o `ORDER BY`, sem mexer em mais nada da estrutura. Backend
+  (`pendenciasDocumentoController.js`, `listar`): mapa `ordenacoesPendencia`, com "aberta_ha" e
+  "avisar_em" ordenando pelos próprios apelidos do SELECT (`dias_aberta`/`proxima_data_aviso`, não
+  por `pd.criado_em`, pra não inverter o sentido do clique — ordenar "Aberta há" crescente precisa
+  mostrar as mais NOVAS primeiro, exatamente como os dias calculados mostram, não o contrário).
+  Ordem padrão preservada quando `ordenar`/`direcao` não vêm válidos. Frontend
+  (`PendenciasDocumento.js`): mesmo `CabecalhoOrdenavel` compartilhado.
+- Verificado (Pendências): `node --check`, `vite build` e `check-nomes-indefinidos.mjs` sem erro;
+  nenhum teste e2e encontrado que cheque o texto exato do cabeçalho dessa tela. Não rodei a
+  bateria completa (sem MySQL neste ambiente) — pendente confirmação do usuário.
+- **As 6 telas pedidas estão concluídas.** Pedido do usuário levado ao Claude do SaaS, abaixo.
+
 - **Levar ao Claude do SaaS (pedido do usuário):** esse recurso (ordenação clicável no cabeçalho)
   é um padrão de UX que pode valer a pena replicar lá também, se as listas do SaaS ainda não
   tiverem isso.

@@ -15,6 +15,7 @@ import { formatarData, hojeLocal } from '../../utils/formatters';
 import MenuAcoes from '../../components/MenuAcoes';
 import ModalConfirmar from '../../components/ui/ModalConfirmar';
 import useEscFechar from '../../hooks/useEscFechar';
+import CabecalhoOrdenavel from '../../components/ui/CabecalhoOrdenavel';
 
 const STATUS_INFO = {
   aberta:    { texto: 'Aberta',    cor: '#b45309', fundo: '#fffbeb', borda: '#fde68a' },
@@ -44,6 +45,7 @@ export default function PendenciasDocumento() {
   const [catalogo, setCatalogo]     = useState(false);
   const [confirmar, setConfirmar]   = useState(null);
   const [aviso, setAviso]           = useState('');     // faixa de erro/informação no topo da lista
+  const [ordenacao, setOrdenacao]   = useState({ campo: '', direcao: '' }); // cabeçalho clicável
 
   const carregar = useCallback(async () => {
     setCarregando(true);
@@ -53,6 +55,7 @@ export default function PendenciasDocumento() {
       if (filtros.responsavel_id)  params.responsavel_id = filtros.responsavel_id;
       if (filtros.busca.trim())    params.busca = filtros.busca.trim();
       if (filtros.aviso)           params.aviso = filtros.aviso;
+      if (ordenacao.campo)         { params.ordenar = ordenacao.campo; params.direcao = ordenacao.direcao; }
       const { data } = await pendenciasDocAPI.listar(params);
       setLista(data.dados || []);
     } catch {
@@ -60,7 +63,15 @@ export default function PendenciasDocumento() {
     } finally {
       setCarregando(false);
     }
-  }, [filtros]);
+  }, [filtros, ordenacao]);
+
+  // Clique no cabeçalho da coluna: 1º clique ordena crescente, 2º decrescente, 3º volta à ordem padrão.
+  function alternarOrdenacao(campo) {
+    setOrdenacao(atual => atual.campo !== campo
+      ? { campo, direcao: 'ASC' }
+      : atual.direcao === 'ASC' ? { campo, direcao: 'DESC' }
+        : { campo: '', direcao: '' });
+  }
 
   useEffect(() => { carregar(); }, [carregar]);
 
@@ -188,13 +199,13 @@ export default function PendenciasDocumento() {
             <table className="tabela tabela-sticky">
               <thead>
                 <tr>
-                  <th>Cliente</th>
+                  <CabecalhoOrdenavel campo="cliente" ordenacao={ordenacao} onOrdenar={alternarOrdenacao}>Cliente</CabecalhoOrdenavel>
                   <th>Documentos pendentes</th>
                   <th style={{ width: 90 }}>Recebidos</th>
                   <th style={{ width: 160 }}>Responsáveis</th>
-                  <th style={{ width: 90 }}>Aberta há</th>
-                  <th style={{ width: 120 }}>Avisar em</th>
-                  <th style={{ width: 100 }}>Situação</th>
+                  <CabecalhoOrdenavel campo="aberta_ha" ordenacao={ordenacao} onOrdenar={alternarOrdenacao} style={{ width: 90 }}>Aberta há</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="avisar_em" ordenacao={ordenacao} onOrdenar={alternarOrdenacao} style={{ width: 120 }}>Avisar em</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="situacao" ordenacao={ordenacao} onOrdenar={alternarOrdenacao} style={{ width: 100 }}>Situação</CabecalhoOrdenavel>
                   <th style={{ width: 60 }}>Ações</th>
                 </tr>
               </thead>
