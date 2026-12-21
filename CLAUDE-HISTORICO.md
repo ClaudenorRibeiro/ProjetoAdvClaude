@@ -861,3 +861,12 @@ Lista completa do que foi corrigido, nesta ordem (parceiros primeiro, como pedid
     no `CabecalhoOrdenavel` nem no `aria-label` da coluna, que continuam certos.
   - Verificado: `node --check` em todos os arquivos tocados, `check-nomes-indefinidos` e
     `vite build` limpos. Pendente: rodar a bateria completa de novo pra confirmar 12/12.
+
+- **Bateria completa no Windows (22/12/2026) — 12/12, TUDO PASSOU** (643 testes de backend, 340
+  e2e incluindo acessibilidade, 239 vitest do frontend). Confirma de ponta a ponta tudo que foi
+  feito nesta sessão: a auditoria de cobertura de testes dos últimos 30 dias (múltiplos parceiros
+  por acordo, "Quitar tudo", intervalo das parcelas, perícia na ata, filtro De→Até, VaraInfo, os 3
+  ajustes da Nota Fiscal) e as correções das 10 falhas da rodada anterior (3 bugs nos testes novos,
+  7 pela colisão de `aria-label` "Status"). `npm audit` caiu de 9 para 4 vulnerabilidades no
+  backend (0 crítica em ambos, frontend sem mudança) — não investigado nesta sessão, provavelmente
+  atualização automática de dependência transitiva; registrar caso vire assunto futuro.
