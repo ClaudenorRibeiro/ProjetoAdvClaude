@@ -283,6 +283,21 @@ async function listar(req, res) {
 
     const { limite: limitInt, offset: offsetInt } = paginacao(req.query, { limitePadrao: 30, limiteMax: 100 });
 
+    // Cabeçalho clicável da tela (Tarefa, Prioridade, Vencimento, Para). "Pasta" e "Vínculo" ficam
+    // de fora — são compostos de vários campos (pasta direta ou do processo), sem uma coluna só
+    // que corresponda ao que a tela mostra. A prioridade usa a ordem de negócio (baixa < normal <
+    // urgente), não a alfabética.
+    const ordenacoesTarefa = {
+      tarefa: 't.titulo',
+      prioridade: "FIELD(t.prioridade, 'baixa', 'normal', 'urgente')",
+      vencimento: 't.data_vencimento',
+      para: 'u.nome',
+    };
+    const { ordenar, direcao } = req.query;
+    const ordemEscolhida = ordenacoesTarefa[ordenar] && (direcao === 'ASC' || direcao === 'DESC')
+      ? `${ordenacoesTarefa[ordenar]} ${direcao}`
+      : null;
+
     const [rows] = await pool.execute(
       `SELECT t.id, t.titulo, t.descricao, t.prioridade, t.data_vencimento, t.hora_agenda,
               t.concluida, t.concluida_em, t.criado_em,
@@ -314,9 +329,10 @@ async function listar(req, res) {
        LEFT JOIN tblproc pr   ON t.processo_id = pr.id
        LEFT JOIN tblpasta pa2 ON pr.pasta_id = pa2.id
        ${where}
-       ORDER BY t.concluida ASC,
+       ORDER BY ${ordemEscolhida || `
+                t.concluida ASC,
                 FIELD(t.prioridade, 'urgente', 'normal', 'baixa'),
-                t.data_vencimento ASC
+                t.data_vencimento ASC`}
        LIMIT ${limitInt} OFFSET ${offsetInt}`,
       [req.usuario.id, ...params]
     );

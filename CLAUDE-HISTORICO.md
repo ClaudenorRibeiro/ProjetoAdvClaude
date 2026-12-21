@@ -638,6 +638,17 @@ Pendências de Documentos) ficam para sessões seguintes, uma de cada vez, por p
   conferido que não há teste e2e checando o texto exato do cabeçalho dessa tela (não quebra nada).
   Não rodei a bateria completa (sem MySQL neste ambiente) — pendente confirmação do usuário.
 
+- **Tarefas (4ª de 6 telas):** colunas escolhidas **Tarefa**, **Prioridade**, **Vencimento** e
+  **Para** (responsável) — "Pasta" e "Vínculo" ficaram de fora porque mostram um valor composto de
+  vários campos (pasta direta OU pasta do processo vinculado), sem uma única coluna do banco que
+  corresponda ao que a tela exibe. Backend (`tarefasController.js`, `listar`): mapa
+  `ordenacoesTarefa`, com Prioridade ordenando pela ORDEM DE NEGÓCIO (baixa < normal < urgente, via
+  `FIELD(...)`), não pela ordem alfabética; ordem padrão preservada quando `ordenar`/`direcao` não
+  vêm válidos. Frontend (`Tarefas.js`): mesmo `CabecalhoOrdenavel` compartilhado.
+- Verificado (Tarefas): `node --check`, `vite build` e `check-nomes-indefinidos.mjs` sem erro;
+  conferido que nenhum teste e2e verifica o texto exato do cabeçalho dessa tela. Não rodei a
+  bateria completa (sem MySQL neste ambiente) — pendente confirmação do usuário.
+
 - **Levar ao Claude do SaaS (pedido do usuário):** esse recurso (ordenação clicável no cabeçalho)
   é um padrão de UX que pode valer a pena replicar lá também, se as listas do SaaS ainda não
   tiverem isso.

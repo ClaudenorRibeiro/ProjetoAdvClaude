@@ -16,6 +16,7 @@ import ModalLerPublicacao from '../../components/ModalLerPublicacao';
 import PerguntaDasVigilancias from '../../components/PerguntaDasVigilancias';
 import NumeroProcessoCopiavel from '../../components/NumeroProcessoCopiavel';
 import { EtiquetaCelula, LegendaEtiquetasPessoais, itemEtiquetasSubmenu, useEtiquetasPessoais } from '../../components/Etiquetas';
+import CabecalhoOrdenavel from '../../components/ui/CabecalhoOrdenavel';
 
 const PRIORIDADE_COR = { urgente: 'badge-vermelho', normal: 'badge-laranja', baixa: 'badge-verde' };
 const LIMITE = 100;
@@ -77,6 +78,7 @@ export default function Tarefas() {
   const location = useLocation();
   const navigate = useNavigate();
   const [novaData, setNovaData] = useState(''); // data pré-preenchida vinda da Agenda (deep-link)
+  const [ordenacao, setOrdenacao] = useState({ campo: '', direcao: '' }); // cabeçalho clicável
 
   // Deep-link da Agenda: /tarefas?nova=1&data=YYYY-MM-DD abre o modal de nova tarefa já com a data
   useEffect(() => {
@@ -92,11 +94,19 @@ export default function Tarefas() {
   const carregar = useCallback(async () => {
     setCarregando(true);
     try {
-      const { data } = await tarefasAPI.listar({ ...filtros, limite: LIMITE });
+      const { data } = await tarefasAPI.listar({ ...filtros, limite: LIMITE, ordenar: ordenacao.campo, direcao: ordenacao.direcao });
       if (data.ok) { setLista(data.dados.registros); setTotal(data.dados.total); }
     } catch { toast.error('Erro ao carregar tarefas'); }
     finally { setCarregando(false); }
-  }, [filtros]);
+  }, [filtros, ordenacao]);
+
+  // Clique no cabeçalho da coluna: 1º clique ordena crescente, 2º decrescente, 3º volta à ordem padrão.
+  function alternarOrdenacao(campo) {
+    setOrdenacao(atual => atual.campo !== campo
+      ? { campo, direcao: 'ASC' }
+      : atual.direcao === 'ASC' ? { campo, direcao: 'DESC' }
+        : { campo: '', direcao: '' });
+  }
 
   useEffect(() => { carregar(); }, [carregar]);
 
@@ -306,11 +316,11 @@ export default function Tarefas() {
             <table className="tabela tabela-sticky">
               <thead>
                 <tr>
-                  <th>Tarefa</th>
+                  <CabecalhoOrdenavel campo="tarefa" ordenacao={ordenacao} onOrdenar={alternarOrdenacao}>Tarefa</CabecalhoOrdenavel>
                   <th>Pasta</th>
-                  <th style={{ width: '1%', whiteSpace: 'nowrap' }}>Prioridade</th>
-                  <th style={{ width: '1%', whiteSpace: 'nowrap' }}>Vencimento</th>
-                  <th style={{ width: '1%', whiteSpace: 'nowrap' }}>Para</th>
+                  <CabecalhoOrdenavel campo="prioridade" ordenacao={ordenacao} onOrdenar={alternarOrdenacao} style={{ width: '1%', whiteSpace: 'nowrap' }}>Prioridade</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="vencimento" ordenacao={ordenacao} onOrdenar={alternarOrdenacao} style={{ width: '1%', whiteSpace: 'nowrap' }}>Vencimento</CabecalhoOrdenavel>
+                  <CabecalhoOrdenavel campo="para" ordenacao={ordenacao} onOrdenar={alternarOrdenacao} style={{ width: '1%', whiteSpace: 'nowrap' }}>Para</CabecalhoOrdenavel>
                   <th style={{ width: '1%', whiteSpace: 'nowrap' }}>Vínculo</th>
                   <th style={{ width: '1%', textAlign: 'center', whiteSpace: 'nowrap' }}>Etiq. Pessoal</th>
                   <th style={{ width: '1%', whiteSpace: 'nowrap' }}>Ações</th>
