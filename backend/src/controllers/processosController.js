@@ -124,10 +124,17 @@ async function listarPastas(req, res) {
     where += ` AND EXISTS (SELECT 1 FROM tblproc p WHERE p.pasta_id = pa.id AND p.ativo = 1)`;
 
     if (busca) {
-      // Versão somente dígitos para comparar CPF, CNPJ e telefone armazenados sem formatação
+      // Versão somente dígitos para comparar CPF, CNPJ, telefone e nº de processo armazenados sem
+      // formatação — só entra em jogo quando o texto digitado é TODO numérico/pontuação (nunca
+      // misturado com letra): sem essa trava, uma busca de título com algum dígito no meio (ex.:
+      // "LISTA E2E 02") podia sobrar um trecho curto de dígitos (aqui: "202", do "2" de "E2E" +
+      // "02") que por acaso é substring do ANO de todo processo (".2026." vira "...2026..." sem
+      // pontuação, que contém "202") — trazendo a lista inteira em vez de filtrar. Mesma trava já
+      // usada em pessoasController.js e buscaFrase.js (achado real, 21/12/2026).
+      const buscaSoNumerica = /^[\d\s().\-/+]+$/.test(busca);
       const buscaDigitos = busca.replace(/\D/g, '');
       const bL = `%${escaparLike(busca)}%`;
-      const bD = buscaDigitos.length >= 3 ? `%${buscaDigitos}%` : bL;
+      const bD = (buscaSoNumerica && buscaDigitos.length >= 3) ? `%${buscaDigitos}%` : bL;
       // Busca por VALOR em dinheiro (ex.: "1.000,00") — só reconhece quando há vírgula no
       // texto, pra não confundir com número de pasta/CNJ. Casamento EXATO (a decimal(15,2)
       // vira string com 2 casas pra comparar sem erro de ponto flutuante). Quando não é uma
