@@ -179,7 +179,11 @@ test('escritório — histórico: ordem do mais recente pro mais antigo, com que
   // criado_em só tem precisão de SEGUNDO (sem fração) — espera passar pro próximo segundo pra
   // garantir que a ordem "mais recente primeiro" seja determinística (não dependa de empate).
   await new Promise(r => setTimeout(r, 1100));
+  // "comum" ainda não tem a permissão "etiqueta_escritorio > alterar" (só ganha no teste seguinte,
+  // que começa sem ela de propósito) — dá aqui só pra essa 2ª marcação e desfaz logo depois.
+  await sql("INSERT INTO permissoes (usuario_id, modulo, submodulo, acao, permitido) VALUES (2, 'pessoas', 'etiqueta_escritorio', 'alterar', 1)");
   await api(comum).put('/api/etiquetas/escritorio/marcar').send({ modulo: 'pessoas_juridicas', registro_id: pjHist, slot: 0 });
+  await sql("DELETE FROM permissoes WHERE usuario_id = 2 AND modulo = 'pessoas' AND submodulo = 'etiqueta_escritorio' AND acao = 'alterar'");
 
   const hist = (await api().get(`/api/etiquetas/escritorio/historico/pessoas_juridicas/${pjHist}`)).body.dados;
   assert.deepEqual(hist.map(h => [h.slot_anterior, h.slot_novo, h.usuario_nome]), [[3, null, 'Usuário de Testes'], [null, 3, 'Administrador de Testes']]);
