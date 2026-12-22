@@ -498,6 +498,9 @@ router.put('/configuracoes/usuarios/:id',         autenticar, apenasAdmin, comId
 router.put('/configuracoes/usuarios/:id/senha',      autenticar, apenasAdmin, comIdNumerico(configuracaoCtrl.redefinirSenhaAdmin, 'Usuário não encontrado'));
 router.delete('/configuracoes/usuarios/:id',         autenticar, apenasAdmin, comIdNumerico(configuracaoCtrl.excluirUsuario, 'Usuário não encontrado'));
 router.get('/configuracoes/usuarios/:id/historico',  autenticar, apenasAdmin, comIdNumerico(configuracaoCtrl.historicoUsuario, 'Usuário não encontrado'));
+// Qualquer usuário logado vê o PRÓPRIO histórico (sem permissão especial — é sobre si mesmo);
+// o controller trava o período nos últimos 10 dias, sem aceitar data_de/data_ate da URL.
+router.get('/meu-historico', autenticar, configuracaoCtrl.meuHistorico);
 router.get('/configuracoes/permissoes/:usuarioId', autenticar, apenasAdmin, comIdNumerico(configuracaoCtrl.buscarPermissoes, 'Usuário não encontrado', 'usuarioId'));
 router.put('/configuracoes/permissoes/:usuarioId', autenticar, apenasAdmin, comIdNumerico(configuracaoCtrl.salvarPermissoes, 'Usuário não encontrado', 'usuarioId'));
 router.get('/configuracoes/integracoes',          autenticar, apenasAdmin, configuracaoCtrl.buscarIntegracoes);

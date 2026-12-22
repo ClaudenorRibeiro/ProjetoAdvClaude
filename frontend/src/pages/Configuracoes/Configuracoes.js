@@ -17,6 +17,7 @@ import AvisoAndamentosConfig from './AvisoAndamentosConfig';
 import LimitesRelatorios from './LimitesRelatorios';
 import { validarSenha, DICA_SENHA } from '../../utils/senha';
 import MenuAcoes from '../../components/MenuAcoes';
+import TabelaHistoricoAcoes from '../../components/TabelaHistoricoAcoes';
 import { useAuth } from '../../context/AuthContext';
 
 // Estrutura de módulos para a matriz de permissões
@@ -764,9 +765,6 @@ function ModalHistoricoUsuario({ usuario, onFechar }) {
   const [registros, setRegistros] = useState([]);
   const [carregando, setCarregando] = useState(false);
 
-  const ACAO_LABEL = { criar: 'Criou', editar: 'Editou', excluir: 'Excluiu', visualizar: 'Visualizou', login: 'Login', logout: 'Logout', rodar: 'Rodou', exportar: 'Exportou', compartilhar: 'Compartilhou', descompartilhar: 'Saiu do compartilhado', enviar: 'Enviou por e-mail' };
-  const ACAO_COR   = { criar: '#166534', editar: '#1d4ed8', excluir: '#b91c1c', visualizar: '#4b5563', login: '#0e7490', logout: '#6d28d9', rodar: '#0f766e', exportar: '#92400e', compartilhar: '#6d28d9', descompartilhar: '#6d28d9', enviar: '#075985' };
-
   async function buscar() {
     setCarregando(true);
     try {
@@ -800,44 +798,7 @@ function ModalHistoricoUsuario({ usuario, onFechar }) {
             </button>
           </div>
 
-          {carregando ? <div className="loading">Carregando...</div> : registros.length === 0
-            ? <p className="lista-vazia">Nenhum registro encontrado para o período</p>
-            : (
-              <div className="tabela-wrapper" style={{ maxHeight: '420px', overflowY: 'auto' }}>
-                <table className="tabela">
-                  <thead>
-                    <tr><th>Data/Hora</th><th>Ação</th><th>Módulo</th><th>Registro</th></tr>
-                  </thead>
-                  <tbody>
-                    {registros.map(r => (
-                      <tr key={r.id}>
-                        <td style={{ whiteSpace: 'nowrap', fontSize: '12px' }}>
-                          {formatarDataHora(r.criado_em)}
-                        </td>
-                        <td>
-                          <span style={{ color: ACAO_COR[r.acao] || '#333', fontWeight: 600, fontSize: '12px' }}>
-                            {ACAO_LABEL[r.acao] || r.acao}
-                          </span>
-                        </td>
-                        <td style={{ fontSize: '12px' }}>{r.tabela}</td>
-                        <td style={{ fontSize: '12px', color: '#666' }}>
-                          {r.pasta_num != null
-                            ? (r.descricao && r.tabela !== 'tblpasta' ? `Pasta: ${r.pasta_num} - ${r.descricao}` : `Pasta: ${r.pasta_num}`)
-                            : r.registro_id != null
-                              ? (r.descricao ? `#${r.registro_id} - ${r.descricao}` : `#${r.registro_id}`)
-                              : (r.descricao || '—')}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <p style={{ fontSize: '11px', color: '#5b6472', marginTop: '8px' }}>
-                  {registros.length} registro{registros.length !== 1 ? 's' : ''} encontrado{registros.length !== 1 ? 's' : ''}
-                  {registros.length === 500 ? ' (limite de 500 — refine o período)' : ''}
-                </p>
-              </div>
-            )
-          }
+          {carregando ? <div className="loading">Carregando...</div> : <TabelaHistoricoAcoes registros={registros} />}
         </div>
         <div className="modal-footer">
           <button className="btn btn-secondary" onClick={onFechar}>Fechar</button>

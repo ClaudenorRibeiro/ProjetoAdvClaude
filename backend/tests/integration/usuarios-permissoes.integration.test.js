@@ -358,6 +358,30 @@ test('histórico do usuário: lista o que ele fez, com filtro de datas; usuário
   assert.deepEqual(f, []);
 });
 
+test('meu-historico: qualquer usuário vê o PRÓPRIO histórico, sem permissão especial, travado nos últimos 10 dias; nunca vê o de outro', async () => {
+  const u1 = await novoUsuario({ nivel: 2 });
+  const u2 = await novoUsuario({ nivel: 2 });
+  // 3 registros do u1: hoje, há 9 dias (ainda dentro da janela de 10) e há 11 dias (fora).
+  await sql("INSERT INTO logs_auditoria (usuario_id, tabela, acao, registro_id, descricao, criado_em) VALUES (?, 'tarefas', 'criar', 1, 'hoje', NOW())", [u1.id]);
+  await sql("INSERT INTO logs_auditoria (usuario_id, tabela, acao, registro_id, descricao, criado_em) VALUES (?, 'tarefas', 'editar', 2, 'ha 9 dias', DATE_SUB(NOW(), INTERVAL 9 DAY))", [u1.id]);
+  await sql("INSERT INTO logs_auditoria (usuario_id, tabela, acao, registro_id, descricao, criado_em) VALUES (?, 'tarefas', 'excluir', 3, 'ha 11 dias', DATE_SUB(NOW(), INTERVAL 11 DAY))", [u1.id]);
+  // Registro do OUTRO usuário, de hoje — não pode aparecer pra u1.
+  await sql("INSERT INTO logs_auditoria (usuario_id, tabela, acao, registro_id, descricao, criado_em) VALUES (?, 'tarefas', 'criar', 4, 'do outro usuario', NOW())", [u2.id]);
+
+  const r = await como(u1).get('/api/meu-historico');
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.dados.dias, 10);
+  const descricoes = r.body.dados.registros.map(x => x.descricao).sort();
+  assert.deepEqual(descricoes, ['ha 9 dias', 'hoje']);
+
+  // Nenhum parâmetro de data na URL amplia o período — é sempre travado no servidor.
+  const comParametro = await como(u1).get('/api/meu-historico?data_de=2000-01-01&data_ate=2999-01-01');
+  assert.deepEqual(comParametro.body.dados.registros.map(x => x.descricao).sort(), ['ha 9 dias', 'hoje']);
+
+  const semLogin = await request(app).get('/api/meu-historico');
+  assert.equal(semLogin.status, 401);
+});
+
 // ============================================================ permissões
 test('permissões: salvar troca TUDO que o usuário tinha pelo que veio; buscar devolve com chave "módulo.submódulo"; permitido falso fica gravado como 0', async () => {
   const adm = await novoUsuario({ nivel: 1 });

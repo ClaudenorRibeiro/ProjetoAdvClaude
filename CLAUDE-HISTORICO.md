@@ -1087,3 +1087,34 @@ Detalhes do Prazo. Prazo sem descrição continua sem o ícone. Teste novo:
 `Prazos.indicadorDescricao.test.js`. Verificado: `check-nomes-indefinidos` limpo, build de
 produção limpo.
 
+## 25. "Meu Histórico" — qualquer usuário vê o que ele mesmo fez, travado nos últimos 10 dias (22/12/2026)
+
+Antes só o Administrador conseguia ver o histórico de ações de um usuário (`Configurações >
+Usuários > Histórico`, qualquer período). Agora qualquer usuário logado tem acesso ao PRÓPRIO
+histórico, pelo menu que abre ao clicar no próprio nome (cabeçalho), item novo **"📋 Meu
+Histórico"** — decisão do usuário: ficar ali (mais fácil de achar) em vez de dentro de
+Configurações, e mostrar só os **últimos 10 dias** (período maior continua só com o
+administrador).
+
+- **Backend**: a consulta SQL que já existia em `historicoUsuario` (junta `logs_auditoria` com
+  tarefa/prazo/andamento/audiência/ata/perícia/acordo/parcela/lançamento pra achar o número da
+  pasta) foi extraída pra uma função compartilhada `buscarHistoricoDeUsuario()`
+  (`backend/src/controllers/configuracaoController.js`) — sem duplicar a lógica. Nova função
+  `meuHistorico(req, res)`: usa `req.usuario.id` (nunca um id da URL) e trava
+  `data_de = hojeBrasilia(-9)` no próprio servidor — não aceita `data_de`/`data_ate` da URL
+  ampliarem o período. Rota nova `GET /api/meu-historico`, só `autenticar` (sem permissão de
+  módulo — é sobre si mesmo). Rota 355 no `routes-contract.test.js` (era 354).
+- **Frontend**: a tabela de resultado (rótulo e cor de cada ação, link pra pasta) também foi
+  extraída pra um componente compartilhado `frontend/src/components/TabelaHistoricoAcoes.js`,
+  usado tanto pelo `ModalHistoricoUsuario` (admin, já existia) quanto pelo novo
+  `ModalMeuHistorico.js` — sem duplicar a lógica. O item de menu entra em
+  `frontend/src/components/layout/Layout.js`, ao lado de "Trocar senha"/"Aparência"/"Google
+  Agenda".
+- **Testes novos**: `usuarios-permissoes.integration.test.js` (usuário comum só vê o PRÓPRIO
+  histórico, nunca o de outro; registro de 9 dias atrás aparece, de 11 dias atrás não;
+  parâmetro de data na URL não amplia nada; sem login = 401); `ModalMeuHistorico.test.js`
+  (mostra os registros e o aviso do período, sem campo de filtro de data; lista vazia);
+  `Layout.meuHistorico.test.js` (item do menu ligado ao modal certo).
+- Verificado: `node --check`, `check-nomes-indefinidos` limpo, build de produção limpo, suíte
+  de frontend completa 245/245 (240 + indicador de descrição em Prazos + os 3 novos daqui).
+

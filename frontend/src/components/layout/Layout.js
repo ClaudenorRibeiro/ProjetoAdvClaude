@@ -11,6 +11,7 @@ import { toast } from 'react-toastify';
 import './Layout.css';
 import ModalAparencia from '../ModalAparencia';
 import ModalGoogleAgenda from '../ModalGoogleAgenda';
+import ModalMeuHistorico from '../ModalMeuHistorico';
 import ModalFazendoAoSair from '../ModalFazendoAoSair';
 import { variaveisMenu } from '../../utils/coresMenu';
 import { variaveisLinha, variaveisLinhaLida } from '../../utils/coresLinha';
@@ -85,6 +86,7 @@ export default function Layout({ children }) {
   const [modalSenha, setModalSenha]       = useState(false);
   const [modalAparencia, setModalAparencia] = useState(false);
   const [modalGoogleAgenda, setModalGoogleAgenda] = useState(false);
+  const [modalMeuHistorico, setModalMeuHistorico] = useState(false);
   const [fazendoAviso, setFazendoAviso]   = useState(null); // { modo: 'sair'|'entrada', prazos } — prazos que a pessoa ainda está fazendo
   const [liberandoFazendo, setLiberandoFazendo] = useState(false);
   const [escritorio, setEscritorio]       = useState({ nome: '', logo_base64: null }); // logo + nome (do banco desta instância)
@@ -471,6 +473,15 @@ export default function Layout({ children }) {
                     onMouseLeave={e => e.currentTarget.style.background='none'}>
                     📅 Google Agenda
                   </button>
+                  <button onClick={() => { setMenuUsuario(false); setModalMeuHistorico(true); }}
+                    style={{width:'100%',display:'flex',alignItems:'center',gap:'10px',
+                            padding:'11px 16px',background:'none',border:'none',cursor:'pointer',
+                            fontSize:'13px',color:'#374151',textAlign:'left',
+                            borderBottom:'1px solid #f1f5f9'}}
+                    onMouseEnter={e => e.currentTarget.style.background='#f8fafc'}
+                    onMouseLeave={e => e.currentTarget.style.background='none'}>
+                    📋 Meu Histórico
+                  </button>
                   <button onClick={() => { setMenuUsuario(false); handleLogout(); }}
                     style={{width:'100%',display:'flex',alignItems:'center',gap:'10px',
                             padding:'11px 16px',background:'none',border:'none',cursor:'pointer',
@@ -485,6 +496,7 @@ export default function Layout({ children }) {
             {modalSenha && <ModalTrocarSenha onFechar={() => setModalSenha(false)} />}
             {modalAparencia && <ModalAparencia onFechar={() => setModalAparencia(false)} />}
             {modalGoogleAgenda && <ModalGoogleAgenda onFechar={() => setModalGoogleAgenda(false)} />}
+            {modalMeuHistorico && <ModalMeuHistorico onFechar={() => setModalMeuHistorico(false)} />}
             {fazendoAviso && <ModalFazendoAoSair modo={fazendoAviso.modo} prazos={fazendoAviso.prazos} ocupado={liberandoFazendo}
               onContinuar={resolverFazendo} onCancelar={() => setFazendoAviso(null)} />}
           </div>

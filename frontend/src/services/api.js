@@ -569,6 +569,7 @@ export const configuracaoAPI = {
   redefinirSenhaAdmin: (id, dados) => api.put(`/configuracoes/usuarios/${id}/senha`, dados),
   excluirUsuario:      (id) => api.delete(`/configuracoes/usuarios/${id}`),
   historicoUsuario:    (id, params) => api.get(`/configuracoes/usuarios/${id}/historico`, { params }),
+  meuHistorico:        () => api.get('/meu-historico'),
   buscarPermissoes:    (id) => api.get(`/configuracoes/permissoes/${id}`),
   salvarPermissoes:    (id, dados) => api.put(`/configuracoes/permissoes/${id}`, dados),
   buscarIntegracoes:   () => api.get('/configuracoes/integracoes'),
