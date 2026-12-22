@@ -1252,4 +1252,10 @@ ponto (`.`) e barra (`/`) além de letra, número e hífen (comuns em número de
 - Verificado: `node --check`, bateria rápida do backend 183+1/184 (incluso o novo),
   `check-nomes-indefinidos` limpo, build de produção limpo, suíte de frontend completa
   254/254.
+- **Ajuste fino (mesmo dia)**: usuário notou, testando, que um "-" vindo de espaço podia colar
+  numa "/" ou "." que já estava no texto (ex.: digitando "fiscal /2026" virava
+  "fiscal-/2026" — feio). Corrigido nas duas funções (`lerProtocolo` no backend,
+  `normalizarProtocolo` no frontend): depois de trocar espaço por "-", qualquer "-" colado
+  direto numa "." ou "/" já existente é removido — vira só "fiscal/2026". Testes novos
+  cobrindo o caso; suíte de frontend 254/254 e bateria rápida do backend confirmadas de novo.
 

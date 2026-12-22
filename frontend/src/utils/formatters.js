@@ -251,7 +251,10 @@ export function filtrarCaracteresProtocolo(value) {
 // Ao sair do campo: tira espaço das pontas e troca o(s) espaço(s) do meio por "-" — mesma
 // regra do servidor (utils/camposTexto.js, lerProtocolo).
 export function normalizarProtocolo(value) {
-  return String(value || '').trim().replace(/\s+/g, '-').slice(0, 60);
+  // Espaço vira "-", mas não cola um "-" do lado de um "." ou "/" que já estava ali
+  // (ex.: "fiscal /2026" ficaria "fiscal-/2026" — tira o hífen e fica só "fiscal/2026").
+  return String(value || '').trim().replace(/\s+/g, '-')
+    .replace(/-+(?=[./])/g, '').replace(/(?<=[./])-+/g, '').slice(0, 60);
 }
 
 // Formata número de pasta: 42 → "0042"

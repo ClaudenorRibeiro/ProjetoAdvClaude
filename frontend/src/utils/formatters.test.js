@@ -151,6 +151,8 @@ describe('formatadores e validadores compartilhados', () => {
     expect(f.filtrarCaracteresProtocolo('A'.repeat(70)).length).toBe(60);
     expect(f.normalizarProtocolo('  protoco de teste  ')).toBe('protoco-de-teste');
     expect(f.normalizarProtocolo('PROT  2026')).toBe('PROT-2026');                        // vários espaços seguidos viram um hífen só
+    expect(f.normalizarProtocolo('teste de nota fiscal /2026')).toBe('teste-de-nota-fiscal/2026');   // espaço colado na "/" não vira "-/"
+    expect(f.normalizarProtocolo('2026 .001')).toBe('2026.001');                                      // nem na "."
     expect(f.normalizarProtocolo('')).toBe('');
     expect(f.normalizarProtocolo(null)).toBe('');
   });

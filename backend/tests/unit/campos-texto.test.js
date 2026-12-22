@@ -58,6 +58,8 @@ test('lerProtocolo: tira espaço das pontas, troca espaço do meio por "-", até
   assert.deepEqual(lerProtocolo('  protoco de teste  '), { valor: 'protoco-de-teste' });
   assert.deepEqual(lerProtocolo('2026.001/SP'), { valor: '2026.001/SP' });
   assert.deepEqual(lerProtocolo('PROT  2026'), { valor: 'PROT-2026' });   // vários espaços seguidos viram um hífen só
+  assert.deepEqual(lerProtocolo('teste de nota fiscal /2026'), { valor: 'teste-de-nota-fiscal/2026' });   // espaço colado na "/" não vira "-/"
+  assert.deepEqual(lerProtocolo('2026 .001'), { valor: '2026.001' });                                      // nem na "."
   assert.deepEqual(lerProtocolo(''), { valor: null });
   assert.deepEqual(lerProtocolo('   '), { valor: null });
   assert.deepEqual(lerProtocolo(null), { valor: null });

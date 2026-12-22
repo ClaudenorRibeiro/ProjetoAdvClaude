@@ -60,7 +60,9 @@ function inteiroPositivo(bruto, { rotulo = 'Valor', max = 2147483647 } = {}) {
 function lerProtocolo(bruto) {
   if (bruto === undefined || bruto === null) return { valor: null };
   if (typeof bruto !== 'string') return { erro: 'Número de protocolo inválido' };
-  const t = bruto.trim().replace(/\s+/g, '-');
+  // Espaço vira "-", mas não cola um "-" do lado de um "." ou "/" que já estava ali
+  // (ex.: "fiscal /2026" ficaria "fiscal-/2026" — tira o hífen e fica só "fiscal/2026").
+  const t = bruto.trim().replace(/\s+/g, '-').replace(/-+(?=[./])/g, '').replace(/(?<=[./])-+/g, '');
   if (t === '') return { valor: null };
   if (t.length > 60) return { erro: 'Número de protocolo muito longo (máximo 60 caracteres)' };
   if (!/^[\p{L}\p{N}\-./]+$/u.test(t)) {
