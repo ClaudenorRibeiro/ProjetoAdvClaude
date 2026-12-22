@@ -798,7 +798,7 @@ function ModalHistoricoUsuario({ usuario, onFechar }) {
             </button>
           </div>
 
-          {carregando ? <div className="loading">Carregando...</div> : <TabelaHistoricoAcoes registros={registros} />}
+          {carregando ? <div className="loading">Carregando...</div> : <TabelaHistoricoAcoes registros={registros} onFecharAoNavegar={onFechar} />}
         </div>
         <div className="modal-footer">
           <button className="btn btn-secondary" onClick={onFechar}>Fechar</button>

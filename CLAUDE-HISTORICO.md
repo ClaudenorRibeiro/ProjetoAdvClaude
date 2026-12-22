@@ -1139,3 +1139,12 @@ maior na tela de Pessoas, fica pendente pra pedir depois).
 - Verificado: `node --check`, `check-nomes-indefinidos` limpo, build de produção limpo, suíte
   de frontend completa 246/246.
 
+## 27. Clicar no link da Pasta (no histórico) também fecha a janela (22/12/2026)
+
+Achado do usuário testando: clicar em "Pasta: N" no Meu Histórico abria a pasta por baixo, mas
+a janela do histórico continuava aberta por cima, sobrando na tela. `TabelaHistoricoAcoes.js`
+ganhou a prop `onFecharAoNavegar`, chamada no `onClick` do link — `ModalMeuHistorico.js` e
+`ModalHistoricoUsuario` (em `Configuracoes.js`) passam o próprio `onFechar` ali. Teste novo
+confirmando que clicar no link chama `onFechar`. Verificado: `check-nomes-indefinidos` limpo,
+build de produção limpo, suíte de frontend completa 247/247.
+

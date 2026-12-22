@@ -1,5 +1,6 @@
 import React from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -10,8 +11,8 @@ vi.mock('../services/api', () => ({ configuracaoAPI: { meuHistorico: (...args) =
 
 import ModalMeuHistorico from './ModalMeuHistorico';
 
-function renderModal() {
-  return render(<MemoryRouter><ModalMeuHistorico onFechar={() => {}} /></MemoryRouter>);
+function renderModal(onFechar = () => {}) {
+  return render(<MemoryRouter><ModalMeuHistorico onFechar={onFechar} /></MemoryRouter>);
 }
 
 describe('ModalMeuHistorico — qualquer usuário vê o próprio histórico, travado nos últimos 10 dias', () => {
@@ -49,5 +50,18 @@ describe('ModalMeuHistorico — qualquer usuário vê o próprio histórico, tra
     const link = await screen.findByRole('link', { name: /Pasta: 6328/ });
     expect(link.getAttribute('href')).toBe('/processos/pasta/42');
     expect(screen.getByText(/Apresentar quesitos/)).toBeTruthy();
+  });
+
+  it('clicar no link da pasta também fecha a janela do histórico (senão fica sobrando por cima)', async () => {
+    meuHistorico.mockResolvedValue({ data: { ok: true, dados: {
+      dias: 10,
+      registros: [{ id: 2, tabela: 'prazos_processo', acao: 'editar', registro_id: 9, descricao: 'Prazo', pasta_num: 6328, pasta_id: 42, criado_em: '2026-12-22 09:02:00' }],
+    } } });
+    const aoFechar = vi.fn();
+    renderModal(aoFechar);
+
+    const link = await screen.findByRole('link', { name: /Pasta: 6328/ });
+    await userEvent.click(link);
+    expect(aoFechar).toHaveBeenCalledTimes(1);
   });
 });

@@ -37,7 +37,7 @@ export default function ModalMeuHistorico({ onFechar }) {
           <p style={{ fontSize: '12px', color: '#5b6472', marginTop: 0, marginBottom: '16px' }}>
             Mostrando os últimos {dias} dias. Para consultar um período maior, peça a um administrador.
           </p>
-          {carregando ? <div className="loading">Carregando...</div> : <TabelaHistoricoAcoes registros={registros} />}
+          {carregando ? <div className="loading">Carregando...</div> : <TabelaHistoricoAcoes registros={registros} onFecharAoNavegar={onFechar} />}
         </div>
         <div className="modal-footer">
           <button className="btn btn-secondary" onClick={onFechar}>Fechar</button>

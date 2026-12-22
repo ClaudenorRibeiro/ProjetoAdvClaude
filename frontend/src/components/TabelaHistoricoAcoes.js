@@ -8,7 +8,9 @@ import { formatarDataHora } from '../utils/formatters';
 export const ACAO_LABEL = { criar: 'Criou', editar: 'Editou', excluir: 'Excluiu', visualizar: 'Visualizou', login: 'Login', logout: 'Logout', rodar: 'Rodou', exportar: 'Exportou', compartilhar: 'Compartilhou', descompartilhar: 'Saiu do compartilhado', enviar: 'Enviou por e-mail' };
 export const ACAO_COR   = { criar: '#166534', editar: '#1d4ed8', excluir: '#b91c1c', visualizar: '#4b5563', login: '#0e7490', logout: '#6d28d9', rodar: '#0f766e', exportar: '#92400e', compartilhar: '#6d28d9', descompartilhar: '#6d28d9', enviar: '#075985' };
 
-export default function TabelaHistoricoAcoes({ registros, limiteAviso = 500 }) {
+// onFecharAoNavegar (opcional): chamada ao clicar num link de Pasta — fecha a janela do
+// histórico, senão ela fica sobrando por cima da tela que acabou de abrir.
+export default function TabelaHistoricoAcoes({ registros, limiteAviso = 500, onFecharAoNavegar }) {
   if (registros.length === 0) return <p className="lista-vazia">Nenhum registro encontrado para o período</p>;
 
   return (
@@ -33,7 +35,8 @@ export default function TabelaHistoricoAcoes({ registros, limiteAviso = 500 }) {
                 {/* Pasta (e, por tabela, o Processo dela) sempre vira link pra tela da pasta — nunca texto solto. */}
                 {r.pasta_num != null
                   ? (<>
-                      <Link to={`/processos/pasta/${r.pasta_id}`} style={{ color: '#2563eb', fontWeight: 600 }}>
+                      <Link to={`/processos/pasta/${r.pasta_id}`} style={{ color: '#2563eb', fontWeight: 600 }}
+                        onClick={onFecharAoNavegar}>
                         Pasta: {r.pasta_num}
                       </Link>
                       {r.descricao && r.tabela !== 'tblpasta' ? ` - ${r.descricao}` : ''}
