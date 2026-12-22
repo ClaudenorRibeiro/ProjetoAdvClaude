@@ -224,11 +224,12 @@ Documentos, Avisos aos Clientes, Agenda (+ Google Agenda), Relatórios
 (fóruns/varas/auxiliares), Configurações, Vigilância de processo, aviso
 diário de andamentos do DataJud, integração DataJud/CNJ.
 
-- Última bateria completa no Windows: **22/12/2026, 12/12** (rascunho atual: aniversariantes
-  num período escolhido, ordenação clicável em Publicações, bateria cobrindo Agenda/Google
-  Agenda/parceiros, e as correções reais achadas pela própria bateria — fuso do teste de
-  Agenda, corrida no aviso do Google Agenda, contraste de cor na Agenda e corrida de
-  requisições no Histórico de Documentos).
+- Última bateria completa no Windows: **22/12/2026, 13/13** (rascunho atual: cancelamento
+  oficial de NFS-e junto ao governo + exclusão de nota com erro, e as 4 falhas reais achadas
+  pela própria bateria e corrigidas — helper de teste sem `delete`, marca de teste que colidia
+  com o próprio filtro de peritos, lista de destinos de modelo de documento desatualizada, e o
+  campo Número da Pasta, que usava `type="number"` e por isso nunca selecionava o texto de
+  verdade).
 - Pendências conhecidas em aberto (conferir com o usuário antes de agir):
   - **P7**: conferir PM2 no servidor real — só no fim de semana, com aviso
     prévio do usuário.

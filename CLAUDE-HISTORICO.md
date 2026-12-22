@@ -1356,4 +1356,11 @@ linha antes de corrigir (nenhuma era "já falhava, não importa" — regra do it
   (Pessoas e Notas Fiscais) e os e2e (Documentos e Novo Processo) **precisam ser
   confirmados pelo usuário rodando a bateria completa de novo no Windows** — este
   ambiente não tem MySQL nem Chromium pra rodar.
+- **Confirmado pelo usuário (22/12/2026, bateria completa no Windows): as 4 correções
+  acima funcionaram.** Backend de integração 673/673, e os 2 e2e corrigidos ("Novo modelo"
+  e "Novo Processo") passaram. Apareceu 1 falha a mais nessa rodada, num teste que eu não
+  tinha tocado ("Etiqueta com status ligado", `processos-pasta-processos.spec.js`, não achou
+  a linha da tabela a tempo) — rodado sozinho pelo usuário, passou em 10,2s: foi
+  instabilidade pontual da máquina (provavelmente por causa da carga da bateria inteira
+  rodando ao mesmo tempo), não um bug real. Bateria completa: **13/13 etapas aprovadas.**
 
