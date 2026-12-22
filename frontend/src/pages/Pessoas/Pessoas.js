@@ -21,6 +21,7 @@ import { linkWhatsApp } from '../../utils/whatsapp';
 import ModalCadastroRapidoParte from '../../components/ModalCadastroRapidoParte';
 import useEscFechar from '../../hooks/useEscFechar';
 import CabecalhoOrdenavel from '../../components/ui/CabecalhoOrdenavel';
+import AniversariantesPeriodo from './AniversariantesPeriodo';
 
 // Campos disponíveis para exportar em Excel (mesmas chaves do backend; sem campos de auditoria)
 const CAMPOS_EXPORT_FISICA = [
@@ -47,7 +48,7 @@ const CAMPOS_EXPORT_JURIDICA = [
 
 export default function Pessoas() {
   const { ehAdmin, temPermissao } = useAuth(); // admin e superadmin (nível <= 1) — controla o botão de unificar
-  const [aba, setAba]             = useState('fisicas'); // 'fisicas' | 'juridicas'
+  const [aba, setAba]             = useState('fisicas'); // 'fisicas' | 'juridicas' | 'aniversariantes'
   const [lista, setLista]         = useState([]);
   // Etiqueta DO ESCRITÓRIO em Pessoas (catálogo único "pessoas"; PF e PJ gravam em tabelas próprias).
   const moduloMarcarPessoa = aba === 'fisicas' ? 'pessoas_fisicas' : 'pessoas_juridicas';
@@ -277,8 +278,12 @@ export default function Pessoas() {
         <button className={`btn ${aba==='juridicas'?'btn-primary':'btn-outline'}`} onClick={() => { setAba('juridicas'); setPagina(1); setOrdenacao({ campo: '', direcao: '' }); sairModoUnificar(); }}>
           Pessoas Jurídicas
         </button>
+        <button className={`btn ${aba==='aniversariantes'?'btn-primary':'btn-outline'}`} onClick={() => setAba('aniversariantes')}>
+          🎂 Aniversariantes
+        </button>
       </div>
 
+      {aba === 'aniversariantes' ? <AniversariantesPeriodo /> : (
       <div className="card">
         {/* Barra de ações */}
         <div style={{display:'flex',gap:'12px',marginBottom:'16px',alignItems:'center',flexWrap:'wrap'}}>
@@ -365,6 +370,7 @@ export default function Pessoas() {
           </div>
         )}
       </div>
+      )}
 
       {/* Modal de cadastro/edição */}
       {modalAberto && (

@@ -15,7 +15,7 @@ const { lerConfigEscritorio, montarMensagemParabens, ASSUNTO_PARABENS } = requir
 const { consolidarMarcadoresTelefone } = require('../utils/marcadoresTelefone');
 const multer = require('multer');
 const { criarBancoNoCatalogo } = require('./instituicaoFinanceiraController');
-const { texto, inteiroPositivo } = require('../utils/camposTexto');
+const { texto, inteiroPositivo, dataIso } = require('../utils/camposTexto');
 const { lerDadosFisica, lerDadosJuridica } = require('../utils/dadosPessoa');
 
 // Anotação de atendimento: limite do sistema (a coluna é text).
@@ -2223,6 +2223,99 @@ async function listarAniversariantes(req, res) {
   }
 }
 
+const DIAS_SEMANA = ['domingo', 'segunda-feira', 'terça-feira', 'quarta-feira', 'quinta-feira', 'sexta-feira', 'sábado'];
+const MAX_DIAS_PERIODO_ANIVERSARIANTES = 1827; // ~5 anos — evita período absurdo
+
+function ehAnoBissexto(ano) {
+  return (ano % 4 === 0 && ano % 100 !== 0) || ano % 400 === 0;
+}
+
+function dataIsoStr(ano, mes, dia) {
+  return `${ano}-${String(mes).padStart(2, '0')}-${String(dia).padStart(2, '0')}`;
+}
+
+// GET /api/pessoas/aniversariantes-periodo?data_de=AAAA-MM-DD&data_ate=AAAA-MM-DD&apenas_fora_expediente=1
+// Lista clientes (PF) cujo aniversário cai dentro do período escolhido, em QUALQUER ano que o período
+// cubra (passado ou futuro) — diz o dia da semana e se caiu num fim de semana ou feriado.
+async function listarAniversariantesPeriodo(req, res) {
+  try {
+    const de = dataIso(req.query.data_de, { rotulo: 'Data de início' });
+    if (de.erro) return erro(res, de.erro);
+    if (!de.valor) return erro(res, 'Data de início é obrigatória');
+    const ate = dataIso(req.query.data_ate, { rotulo: 'Data de fim' });
+    if (ate.erro) return erro(res, ate.erro);
+    if (!ate.valor) return erro(res, 'Data de fim é obrigatória');
+    if (ate.valor < de.valor) return erro(res, 'A data de fim não pode ser antes da data de início');
+
+    const diasPeriodo = Math.round((new Date(`${ate.valor}T12:00:00`) - new Date(`${de.valor}T12:00:00`)) / 86400000);
+    if (diasPeriodo > MAX_DIAS_PERIODO_ANIVERSARIANTES) return erro(res, 'Período muito longo (máximo de 5 anos)');
+
+    const apenasForaExpediente = ['1', 'true'].includes(String(req.query.apenas_fora_expediente || '').toLowerCase());
+    const [anoDe] = de.valor.split('-').map(Number);
+    const [anoAte] = ate.valor.split('-').map(Number);
+
+    const [clientes] = await pool.execute(
+      `SELECT pf.id, pf.nome, pf.data_nascimento,
+              (SELECT t.numero FROM telefones_pf t WHERE t.pessoa_id = pf.id AND t.ativo = 1
+                 ORDER BY t.principal DESC, t.id ASC LIMIT 1) AS telefone,
+              (SELECT e.email FROM emails_pf e WHERE e.pessoa_id = pf.id AND e.ativo = 1
+                 ORDER BY e.principal DESC, e.id ASC LIMIT 1) AS email
+         FROM pessoas_fisicas pf
+        WHERE pf.ativo = 1
+          AND pf.data_nascimento IS NOT NULL
+          AND pf.id IN (${SUB_CLIENTES_PF})`
+    );
+
+    // Feriados dentro do período (1 consulta só; cruza em memória com cada ocorrência calculada abaixo).
+    const [feriadosRows] = await pool.execute(
+      `SELECT data, descricao FROM feriados WHERE data BETWEEN ? AND ?`,
+      [de.valor, ate.valor]
+    );
+    const feriadosPorData = {};
+    for (const f of feriadosRows) feriadosPorData[f.data] = f.descricao;
+
+    // Para cada cliente, calcula a(s) ocorrência(s) do aniversário (mês/dia) dentro do período escolhido —
+    // o período pode cobrir mais de um ano, então o mesmo cliente pode aparecer mais de uma vez.
+    const registros = [];
+    for (const c of clientes) {
+      const [anoNasc, mesNasc, diaNasc] = c.data_nascimento.split('-').map(Number);
+      for (let ano = Math.max(anoDe, anoNasc); ano <= anoAte; ano++) {
+        // 29/fev em ano não bissexto: comemora no dia 28 (convenção já usada em outros pontos do sistema).
+        const diaOcorrencia = (mesNasc === 2 && diaNasc === 29 && !ehAnoBissexto(ano)) ? 28 : diaNasc;
+        const dataOcorrencia = dataIsoStr(ano, mesNasc, diaOcorrencia);
+        if (dataOcorrencia < de.valor || dataOcorrencia > ate.valor) continue;
+
+        const diaSemana = new Date(`${dataOcorrencia}T12:00:00`).getDay();
+        const motivos = [];
+        if (diaSemana === 0) motivos.push('domingo');
+        else if (diaSemana === 6) motivos.push('sábado');
+        const feriado = feriadosPorData[dataOcorrencia];
+        if (feriado) motivos.push(feriado);
+
+        registros.push({
+          id: c.id,
+          nome: c.nome,
+          data: dataOcorrencia,
+          dia: `${dataOcorrencia.slice(8, 10)}/${dataOcorrencia.slice(5, 7)}`,
+          idade: ano - anoNasc,
+          dia_semana: DIAS_SEMANA[diaSemana],
+          fora_do_expediente: motivos.length > 0,
+          motivo: motivos.join(' + ') || null,
+          telefone: c.telefone,
+          email: c.email,
+        });
+      }
+    }
+
+    const filtrados = apenasForaExpediente ? registros.filter(r => r.fora_do_expediente) : registros;
+    filtrados.sort((a, b) => a.data.localeCompare(b.data) || a.nome.localeCompare(b.nome));
+
+    return sucesso(res, { registros: filtrados, total: filtrados.length });
+  } catch (err) {
+    return erroInterno(res, err);
+  }
+}
+
 // GET /api/pessoas/:id/parabens — dados de UM cliente para parabenizar (mensagem pronta, telefone, e-mail, já enviados)
 async function dadosParaParabens(req, res) {
   try {
@@ -2408,7 +2501,7 @@ module.exports = {
   listarJuridicas, buscarJuridica, criarJuridica, atualizarJuridica, excluirJuridica, unificarJuridicas, buscarAuxiliares, buscarPorCPF, criarAuxiliar,
   listarProfissoes, listarPessoasPorProfissao, criarProfissao, atualizarProfissao, excluirProfissao,
   processosDaPessoa, exportarFisicas, exportarJuridicas,
-  listarAniversariantes, dadosParaParabens, registrarParabens, buscarAniversariantes, uploadAnexosEmail, enviarEmailAvulso, registrarEnvioZap,
+  listarAniversariantes, listarAniversariantesPeriodo, dadosParaParabens, registrarParabens, buscarAniversariantes, uploadAnexosEmail, enviarEmailAvulso, registrarEnvioZap,
   enviarSMS, smsAtivo,
   // Regra de "cliente" (parte-cliente de processo ativo) — o catálogo de Relatórios reaproveita
   SUB_CLIENTES_PF, PROX_ANIV,

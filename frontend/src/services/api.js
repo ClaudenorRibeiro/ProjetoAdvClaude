@@ -150,6 +150,8 @@ export const pessoasAPI = {
   processosDaPessoa:(tipo, id) => api.get(`/pessoas/${tipo}/${id}/processos`),
   // Aniversariantes (clientes PF) — relatório e ação de parabenizar
   aniversariantes: (params) => api.get('/pessoas/aniversariantes', { params }),
+  // Aniversariantes num período escolhido pelo usuário — diz o dia da semana e se caiu em fim de semana/feriado
+  aniversariantesPeriodo: (params) => api.get('/pessoas/aniversariantes-periodo', { params }),
   parabenizar:     (id, dados) => api.post(`/pessoas/${id}/parabens`, dados),
   dadosParabens:   (id) => api.get(`/pessoas/${id}/parabens`),
   // Enviar e-mail avulso (mensagem digitada na hora) — { para, assunto, mensagem, tipo_pessoa?, pessoa_id? }

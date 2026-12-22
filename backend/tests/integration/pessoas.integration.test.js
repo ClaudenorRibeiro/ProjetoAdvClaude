@@ -93,7 +93,7 @@ test('sem login: TODAS as rotas de Pessoas respondem 401', async () => {
     ['post', '/api/pessoas/juridicas'], ['put', '/api/pessoas/juridicas/1'], ['delete', '/api/pessoas/juridicas/1'], ['post', '/api/pessoas/juridicas/unificar'],
     ['post', '/api/pessoas/fisicas/1/historico'], ['post', '/api/pessoas/juridicas/1/historico'], ['put', '/api/pessoas/historico/1'], ['delete', '/api/pessoas/historico/1'],
     ['get', '/api/pessoas/auxiliares'], ['post', '/api/pessoas/auxiliares/generos'], ['get', '/api/pessoas/fisicas/1/processos'],
-    ['get', '/api/pessoas/aniversariantes'], ['get', '/api/pessoas/1/parabens'], ['post', '/api/pessoas/1/parabens'],
+    ['get', '/api/pessoas/aniversariantes'], ['get', '/api/pessoas/aniversariantes-periodo'], ['get', '/api/pessoas/1/parabens'], ['post', '/api/pessoas/1/parabens'],
     ['post', '/api/pessoas/enviar-email'], ['post', '/api/pessoas/registrar-zap'], ['get', '/api/pessoas/sms-ativo'], ['post', '/api/pessoas/enviar-sms'],
     ['get', '/api/controle/auxiliares/profissoes'], ['get', '/api/controle/auxiliares/profissoes/1/pessoas'], ['post', '/api/controle/auxiliares/profissoes'],
     ['put', '/api/controle/auxiliares/profissoes/1'], ['delete', '/api/controle/auxiliares/profissoes/1'],
@@ -142,6 +142,7 @@ test('permissões: sem nenhuma permissão = 403; só visualizar lê mas não gra
   assert.equal((await como(T.semPermissao).get('/api/pessoas/sms-ativo')).status, 200);
   // aniversariantes pedem "relatórios > visualizar"; SMS pede "sms > cadastrar" (o usuário de teste não tem)
   assert.equal((await como(T.semPermissao).get('/api/pessoas/aniversariantes')).status, 403);
+  assert.equal((await como(T.semPermissao).get('/api/pessoas/aniversariantes-periodo?data_de=2026-01-01&data_ate=2026-01-31')).status, 403);
   assert.equal((await usu().post('/api/pessoas/enviar-sms').send({ numero: '19999990000', mensagem: 'oi' })).status, 403);
 });
 
@@ -732,6 +733,51 @@ test('parabéns: só cliente ativo com nascimento; dados prontos; WhatsApp regis
   assert.equal(depois.ja_parabenizado, true); assert.equal(depois.parabens[0].canal, 'whatsapp'); assert.equal(depois.parabens[0].usuario_nome, 'Administrador de Testes');
   // apagar a pessoa leva junto o registro de parabéns (sem órfão): feito por CASCADE do banco
   await sql('DELETE FROM pessoas_fisicas WHERE id = ?', [naoCliente]);
+});
+
+// ------------------------------------------------------------------ aniversariantes num período escolhido (fim de semana/feriado)
+test('aniversariantes-periodo: acha a ocorrência certa em cada ano do período, diz o dia da semana, cruza com feriados, e só clientes ativos entram', async () => {
+  // sábado (15/03/2025), domingo (16/03/2025) e segunda-feira normal (17/03/2025) — fatos de calendário, não achismo.
+  const sabado  = await criarPF({ nome: 'Nasceu Sábado',  data_nascimento: '1995-03-15' });
+  const domingo = await criarPF({ nome: 'Nasceu Domingo', data_nascimento: '1995-03-16' });
+  const diaUtil = await criarPF({ nome: 'Nasceu Dia Útil', data_nascimento: '1995-03-17' });
+  const naoCliente = await criarPF({ nome: 'Não é cliente', data_nascimento: '1995-03-15' });
+  for (const id of [sabado, domingo, diaUtil]) await novoProcesso({ autores: [['fisica', id]], polo: 'autor' });
+
+  const r = await api().get('/api/pessoas/aniversariantes-periodo?data_de=2025-03-01&data_ate=2025-03-31');
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const porId = Object.fromEntries(r.body.dados.registros.map(x => [x.id, x]));
+  assert.equal(porId[sabado].data, '2025-03-15'); assert.equal(porId[sabado].dia_semana, 'sábado'); assert.equal(porId[sabado].fora_do_expediente, true); assert.equal(porId[sabado].motivo, 'sábado');
+  assert.equal(porId[domingo].dia_semana, 'domingo'); assert.equal(porId[domingo].fora_do_expediente, true); assert.equal(porId[domingo].motivo, 'domingo');
+  assert.equal(porId[diaUtil].dia_semana, 'segunda-feira'); assert.equal(porId[diaUtil].fora_do_expediente, false); assert.equal(porId[diaUtil].motivo, null);
+  assert.equal(porId[sabado].idade, 30);
+  assert.ok(!porId[naoCliente], 'quem não é parte-cliente de processo ativo não pode aparecer');
+
+  // feriado cadastrado (não cai em fim de semana: 25/12/2026 é sexta-feira — fato de calendário) + os dois motivos juntos quando coincidem
+  const natalino = await criarPF({ nome: 'Nasceu no Natal', data_nascimento: '1990-12-25' });
+  await novoProcesso({ autores: [['fisica', natalino]], polo: 'autor' });
+  await sql("INSERT INTO feriados (data, descricao, criado_por) VALUES ('2026-12-25', 'Natal', 1)");
+  const rFeriado = await api().get('/api/pessoas/aniversariantes-periodo?data_de=2026-12-01&data_ate=2026-12-31');
+  const reg = rFeriado.body.dados.registros.find(x => x.id === natalino);
+  assert.equal(reg.dia_semana, 'sexta-feira'); assert.equal(reg.fora_do_expediente, true); assert.equal(reg.motivo, 'Natal');
+
+  // 29/fev: em ano não bissexto comemora no dia 28 (convenção) — idade e data batem
+  const bissexto = await criarPF({ nome: 'Nasceu em Ano Bissexto', data_nascimento: '2000-02-29' });
+  await novoProcesso({ autores: [['fisica', bissexto]], polo: 'autor' });
+  const rBissexto = await api().get('/api/pessoas/aniversariantes-periodo?data_de=2025-02-01&data_ate=2025-02-28');
+  const regBissexto = rBissexto.body.dados.registros.find(x => x.id === bissexto);
+  assert.equal(regBissexto.data, '2025-02-28'); assert.equal(regBissexto.dia, '28/02'); assert.equal(regBissexto.idade, 25);
+
+  // "apenas_fora_expediente": só devolve quem caiu fora do expediente
+  const rFiltrado = await api().get('/api/pessoas/aniversariantes-periodo?data_de=2025-03-01&data_ate=2025-03-31&apenas_fora_expediente=1');
+  const idsFiltrados = rFiltrado.body.dados.registros.map(x => x.id);
+  assert.ok(idsFiltrados.includes(sabado)); assert.ok(idsFiltrados.includes(domingo)); assert.ok(!idsFiltrados.includes(diaUtil));
+
+  // validações: datas obrigatórias, fim antes do início, período maior que 5 anos
+  assert.equal((await api().get('/api/pessoas/aniversariantes-periodo')).status, 400);
+  assert.equal((await api().get('/api/pessoas/aniversariantes-periodo?data_de=2025-03-31&data_ate=2025-03-01')).status, 400);
+  assert.equal((await api().get('/api/pessoas/aniversariantes-periodo?data_de=abc&data_ate=2025-03-01')).status, 400);
+  assert.equal((await api().get('/api/pessoas/aniversariantes-periodo?data_de=2020-01-01&data_ate=2027-01-01')).status, 400);
 });
 
 test('WhatsApp, SMS e e-mail avulso: validações (telefone, mensagem, destino, assunto, tipo de arquivo) e registro da comunicação', async () => {

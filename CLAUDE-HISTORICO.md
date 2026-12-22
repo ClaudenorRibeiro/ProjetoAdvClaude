@@ -939,3 +939,38 @@ baixa, nem o convite do Google. Começando pela Agenda (pedido do usuário):
     não executados neste ambiente (sem MySQL aqui) — pendentes da próxima bateria completa.
   - **Os 4 setores achados na varredura de 22/12/2026 agora têm teste dedicado: Agenda + Google
     Agenda, Minhas Etiquetas + catálogo do escritório, `/public/info` e o relógio do servidor.**
+
+## 18. Aniversariantes num período escolhido (fim de semana/feriado) — 22/12/2026
+
+Usuário perguntou "como localizo os clientes que fizeram aniversário no final de semana ou
+feriados?" — não existia nada pronto pra isso (só "hoje/semana/mês", sem dizer o dia da semana).
+Pediu pra criar, com período escolhido livremente (inclusive passado).
+
+- **Backend (`backend/src/controllers/pessoasController.js`)** — nova função
+  `listarAniversariantesPeriodo`, rota `GET /pessoas/aniversariantes-periodo?data_de=&data_ate=&apenas_fora_expediente=`
+  (mesma permissão das outras rotas de aniversariantes: `relatorios > visualizar`). Para cada
+  cliente PF ativo (mesma regra de "cliente" de sempre — `SUB_CLIENTES_PF`), calcula a ocorrência
+  do aniversário em TODOS os anos que o período cobrir (pode devolver mais de uma linha da mesma
+  pessoa se o período passar de 1 ano), descobre o dia da semana e cruza com a tabela `feriados`
+  — devolve `dia_semana`, `fora_do_expediente` (bool) e `motivo` (sábado/domingo/nome do feriado,
+  ou os dois juntos se coincidir). 29/fevereiro em ano não bissexto comemora no dia 28 (convenção).
+  Período limitado a ~5 anos (recusa período maior). Reaproveita `SUB_CLIENTES_PF`/telefone/e-mail
+  do bloco de aniversariantes já existente — nada duplicado.
+- **Frontend** — nova aba "🎂 Aniversariantes" dentro da tela Pessoas (ao lado de Físicas/Jurídicas),
+  componente novo `frontend/src/pages/Pessoas/AniversariantesPeriodo.js`: escolhe "de/até", marca
+  "só os que caíram fora do expediente" e mostra a lista (nome, data, dia da semana, idade, se
+  caiu fora do expediente e por quê, telefone, e-mail).
+- **Teste dedicado (regra fixa: toda novidade precisa de teste)** —
+  `backend/tests/integration/pessoas.integration.test.js`: novo teste cobrindo sábado/domingo/dia
+  útil normal (datas reais verificadas, não "achismo": 15/03/2025 é sábado, 16/03/2025 é domingo,
+  17/03/2025 é segunda), feriado cadastrado na hora do teste (25/12/2026, sexta-feira, "Natal"),
+  29/fevereiro bissexto comemorando no dia 28 em ano não bissexto, filtro
+  `apenas_fora_expediente`, quem não é cliente de processo ativo não aparece, e as validações
+  (datas obrigatórias, fim antes do início, texto inválido, período maior que 5 anos). Rota nova
+  somada às listas de "sem login → 401" e "sem permissão → 403" do mesmo arquivo.
+- **`backend/tests/routes-contract.test.js`**: contrato de segurança contava rotas (353 → 354) —
+  atualizado o número esperado (a rota nova já exige `autenticar`, então o teste de "toda rota
+  exige autenticação" já passou sem mexer).
+- Verificado: `node --check`, app carregando, `npm run build` do frontend limpo,
+  `check-nomes-indefinidos` limpo, suíte rápida do backend 183/183. Teste de integração novo
+  NÃO executado neste ambiente (sem MySQL aqui) — pendente da próxima bateria completa no Windows.
