@@ -1183,3 +1183,22 @@ dinheiro fica no escritório, não tem repasse nenhum ao cliente.
 - **Pendente**: o escritório ainda precisa cadastrar o próprio modelo .docx com destino
   "Recibo de recebimento avulso" em Documentos (nenhum modelo vem pronto de fábrica).
 
+## 29. Número da Pasta já vem selecionado em "Novo Processo" (22/12/2026)
+
+Pedido do usuário: o número sugerido no campo "Número da Pasta" (janela Novo Processo) precisa
+vir já selecionado, pra quem quiser outro número só digitar por cima, sem apagar antes.
+
+- `frontend/src/pages/Processos/Processos.js` (`ModalNovoProcesso`): o número sugerido chega de
+  uma busca assíncrona (`processosAPI.sugerirPasta()`), então não dá pra usar só `autoFocus` +
+  `onFocus` (o campo ainda está vazio quando ganha o foco). Solução: um `useEffect` que observa
+  `form.numPasta` e seleciona o campo (`.select()`) assim que o número chega — mas só a
+  PRIMEIRA vez, antes de o usuário mexer no campo (`numPastaTocadoRef`), senão cada tecla
+  digitada selecionaria tudo de novo.
+- Teste novo: `frontend/e2e/processos-novo.spec.js` — a mesma `@critical` que já confere o
+  número sugerido agora também confere que o campo está com foco e com TODO o texto
+  selecionado (`selectionStart === 0 && selectionEnd === value.length`) assim que a janela
+  abre.
+- Verificado: `check-nomes-indefinidos` limpo, build de produção limpo, suíte de frontend
+  completa 249/249 (o e2e precisa rodar na bateria completa do Windows pra confirmar de
+  verdade no navegador).
+

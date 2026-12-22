@@ -55,7 +55,11 @@ test('@critical Novo Processo: abre com os valores iniciais certos (pasta sugeri
   await loginPelaTela(page);
   await abrirNovoProcesso(page);
   const sugerida = await menorPastaLivre();
-  await expect(page.getByLabel('Número da Pasta')).toHaveValue(String(sugerida));
+  const campoPasta = page.getByLabel('Número da Pasta');
+  await expect(campoPasta).toHaveValue(String(sugerida));
+  // O número sugerido já vem SELECIONADO — digitar por cima substitui, sem precisar apagar antes.
+  await expect(campoPasta).toBeFocused();
+  await expect(await campoPasta.evaluate(el => el.selectionStart === 0 && el.selectionEnd === el.value.length)).toBe(true);
   await expect(janela(page).getByText('Será gerado ao adicionar autores e réus abaixo')).toBeVisible();
   await expect(janela(page).getByText('Nenhum autor adicionado')).toBeVisible();
   await expect(janela(page).getByText('Nenhum réu adicionado')).toBeVisible();

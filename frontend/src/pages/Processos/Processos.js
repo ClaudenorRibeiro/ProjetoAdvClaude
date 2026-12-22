@@ -613,6 +613,14 @@ export function ModalNovoProcesso({ pastaId, processoBase, apensoDe = null, onFe
   const pastaConfirmadaRef = useRef(false);
   // O usuário confirmou "Sim, incluir" numa pasta que já existe? Vale só para o número digitado: zera ao mudar o número.
   const usarPastaExistenteRef = useRef(false);
+  // Campo "Número da Pasta": assim que o número sugerido chega (busca assíncrona), já vem
+  // selecionado — digitar por cima substitui, sem precisar apagar antes. Só na primeira vez
+  // (antes de o usuário mexer no campo), senão cada tecla digitada selecionaria tudo de novo.
+  const numPastaInputRef = useRef(null);
+  const numPastaTocadoRef = useRef(false);
+  useEffect(() => {
+    if (!pastaId && form.numPasta && !numPastaTocadoRef.current) numPastaInputRef.current?.select();
+  }, [pastaId, form.numPasta]);
 
   // ---- Monta o estado inicial de partes a partir de um processo ----
   function partesDoProcesso(proc) {
@@ -944,12 +952,14 @@ export function ModalNovoProcesso({ pastaId, processoBase, apensoDe = null, onFe
               <label className="form-label">Número da Pasta *</label>
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <input aria-label="Número da Pasta"
+                  ref={numPastaInputRef}
                   type="number" min="1"
                   className="form-control"
                   style={{ maxWidth: '110px' }}
                   value={form.numPasta}
-                  onChange={e => { usarPastaExistenteRef.current = false; set('numPasta', e.target.value); }}
+                  onChange={e => { usarPastaExistenteRef.current = false; numPastaTocadoRef.current = true; set('numPasta', e.target.value); }}
                   onBlur={checarPastaEmUso}
+                  autoFocus
                 />
                 <span style={{ fontSize: '12px', color: '#5b6472' }}>
                   Sugerido automaticamente — altere se necessário (ex: carta precatória na pasta 42)
