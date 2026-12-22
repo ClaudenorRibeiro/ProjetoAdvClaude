@@ -1118,3 +1118,24 @@ administrador).
 - Verificado: `node --check`, `check-nomes-indefinidos` limpo, build de produção limpo, suíte
   de frontend completa 245/245 (240 + indicador de descrição em Prazos + os 3 novos daqui).
 
+## 26. "Pasta: N" no histórico vira link pra tela da pasta (22/12/2026)
+
+No "Meu Histórico" e no histórico do administrador (mesma tabela compartilhada), a referência
+"Pasta: 6328" era só texto — pedido do usuário: toda referência a Pasta ou Processo nesse
+histórico precisa ser um link que abre a tela de verdade (Pessoa ficou de fora por enquanto —
+hoje não existe como abrir direto a ficha de uma pessoa por link; precisaria de uma mudança
+maior na tela de Pessoas, fica pendente pra pedir depois).
+
+- **Backend**: `buscarHistoricoDeUsuario()` agora também traz `COALESCE(pa_direta.id,
+  pa_proc.id) AS pasta_id` (antes só o número da pasta, `pasta_num`) — vale tanto pro próprio
+  histórico (`/meu-historico`) quanto pro do administrador.
+- **Frontend**: `TabelaHistoricoAcoes.js` (compartilhado pelos dois históricos) troca o texto
+  "Pasta: N" por um `<Link to={/processos/pasta/:id}>`. Como todo registro de Processo, nesse
+  histórico, já resolve a pasta dele (a consulta já fazia isso), o link de Pasta cobre
+  Processo também — sem trabalho extra.
+- Teste novo no backend confirmando que `pasta_id` vem certo nas duas rotas; teste novo no
+  frontend confirmando que a referência vira `<a>` de verdade com o `href` certo (usando
+  `MemoryRouter`, já que o componente usa `<Link>`).
+- Verificado: `node --check`, `check-nomes-indefinidos` limpo, build de produção limpo, suíte
+  de frontend completa 246/246.
+

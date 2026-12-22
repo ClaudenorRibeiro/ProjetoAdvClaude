@@ -1,4 +1,5 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import { formatarDataHora } from '../utils/formatters';
 
 // Compartilhado entre o histórico de qualquer usuário (visão do administrador, em
@@ -29,8 +30,14 @@ export default function TabelaHistoricoAcoes({ registros, limiteAviso = 500 }) {
               </td>
               <td style={{ fontSize: '12px' }}>{r.tabela}</td>
               <td style={{ fontSize: '12px', color: '#666' }}>
+                {/* Pasta (e, por tabela, o Processo dela) sempre vira link pra tela da pasta — nunca texto solto. */}
                 {r.pasta_num != null
-                  ? (r.descricao && r.tabela !== 'tblpasta' ? `Pasta: ${r.pasta_num} - ${r.descricao}` : `Pasta: ${r.pasta_num}`)
+                  ? (<>
+                      <Link to={`/processos/pasta/${r.pasta_id}`} style={{ color: '#2563eb', fontWeight: 600 }}>
+                        Pasta: {r.pasta_num}
+                      </Link>
+                      {r.descricao && r.tabela !== 'tblpasta' ? ` - ${r.descricao}` : ''}
+                    </>)
                   : r.registro_id != null
                     ? (r.descricao ? `#${r.registro_id} - ${r.descricao}` : `#${r.registro_id}`)
                     : (r.descricao || '—')}

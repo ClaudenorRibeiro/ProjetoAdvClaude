@@ -1128,7 +1128,8 @@ async function buscarHistoricoDeUsuario(usuarioId, { data_de, data_ate } = {}) {
 
   const sql = `
     SELECT l.id, l.tabela, l.acao, l.registro_id, l.descricao, l.criado_em,
-           COALESCE(pa_direta.numPasta, pa_proc.numPasta) AS pasta_num
+           COALESCE(pa_direta.numPasta, pa_proc.numPasta) AS pasta_num,
+           COALESCE(pa_direta.id, pa_proc.id) AS pasta_id
       FROM (
         SELECT id, tabela, acao, registro_id, descricao, dados_antigos, criado_em
           FROM logs_auditoria

@@ -382,6 +382,24 @@ test('meu-historico: qualquer usuário vê o PRÓPRIO histórico, sem permissão
   assert.equal(semLogin.status, 401);
 });
 
+test('meu-historico e histórico do usuário: trazem o id da pasta (não só o número), pra tela montar o link pra pasta', async () => {
+  const adm = await novoUsuario({ nivel: 1 });
+  const pastaId = (await sql('INSERT INTO tblpasta (numPasta, criado_por) VALUES (7777, ?)', [adm.id])).insertId;
+  const procId = (await sql("INSERT INTO tblproc (pasta_id, numProc, NomeTituloProc, tipo_id, status_id, ativo, criado_por) VALUES (?, '0000777-00.2026.5.15.0001', 'PROCESSO DO LINK', 1, 1, 1, ?)", [pastaId, adm.id])).insertId;
+  const prazoId = (await sql("INSERT INTO prazos_processo (processo_id, descricao, data_inicio, data_vencimento, criado_por) VALUES (?, 'Prazo do link', CURDATE(), CURDATE(), ?)", [procId, adm.id])).insertId;
+  await sql("INSERT INTO logs_auditoria (usuario_id, tabela, acao, registro_id, descricao, criado_em) VALUES (?, 'prazos_processo', 'editar', ?, 'Prazo do link', NOW())", [adm.id, prazoId]);
+
+  const meu = await como(adm).get('/api/meu-historico');
+  assert.equal(meu.status, 200, JSON.stringify(meu.body));
+  const reg1 = meu.body.dados.registros.find(x => x.registro_id === prazoId);
+  assert.equal(reg1.pasta_num, 7777);
+  assert.equal(reg1.pasta_id, pastaId);
+
+  const peloAdmin = await como(adm).get(`/api/configuracoes/usuarios/${adm.id}/historico`);
+  const reg2 = peloAdmin.body.dados.registros.find(x => x.registro_id === prazoId);
+  assert.equal(reg2.pasta_id, pastaId);
+});
+
 // ============================================================ permissões
 test('permissões: salvar troca TUDO que o usuário tinha pelo que veio; buscar devolve com chave "módulo.submódulo"; permitido falso fica gravado como 0', async () => {
   const adm = await novoUsuario({ nivel: 1 });
