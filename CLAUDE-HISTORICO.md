@@ -974,3 +974,30 @@ Pediu pra criar, com período escolhido livremente (inclusive passado).
 - Verificado: `node --check`, app carregando, `npm run build` do frontend limpo,
   `check-nomes-indefinidos` limpo, suíte rápida do backend 183/183. Teste de integração novo
   NÃO executado neste ambiente (sem MySQL aqui) — pendente da próxima bateria completa no Windows.
+
+## 19. Investigação das 2 falhas da bateria de 22/12/2026 (testes novos) — nenhuma é bug real
+
+Depois de criar os testes dos 4 setores sem cobertura (seção 17/18), a primeira bateria
+completa no Windows deu 663/665 (2 falhas). Investigação:
+
+- **`etiquetas.integration.test.js` (histórico do escritório)**: bug no PRÓPRIO teste — a 2ª
+  marcação usava o usuário "comum", que nesse ponto do arquivo ainda não tinha a permissão
+  `etiqueta_escritorio > alterar` (ela só é dada de propósito no teste seguinte); o servidor
+  recusava (403) e por isso só 1 ação aparecia no histórico. Corrigido dando a permissão só
+  durante essa marcação e desfazendo logo depois, sem mexer no teste seguinte.
+- **`agenda.integration.test.js` (Google Agenda)**: NÃO era bug — nem no sistema, nem no
+  teste. Pra investigar, foi colocado um log temporário em `enviarCompromissoParaGoogle`
+  (removido depois) e pedido ao usuário rodar só esse arquivo com
+  `npm run test:integration -- tests/integration/agenda.integration.test.js`. Essa instrução
+  (minha, errada) fez o arquivo rodar DUAS VEZES ao mesmo tempo: o script `test:integration`
+  já roda `tests/integration/*.test.js` (todos) e o argumento extra rodou o MESMO arquivo de
+  novo por cima — as duas execuções bateram no mesmo banco de teste real ao mesmo tempo, uma
+  recriando o banco (`recriarBancoTeste()`) enquanto a outra ainda estava no meio do teste.
+  Isso bagunçou os dois (inclusive um erro NOVO, sem relação, no teste "criar" dessa mesma
+  rodada: "Compromisso criado" onde esperava bloqueio de data passada). Lição: para rodar só
+  um arquivo de teste de integração, usar `node --test --test-concurrency=1
+  tests/integration/NOME.test.js` diretamente (nunca `npm run test:integration -- arquivo`,
+  que duplica).
+- Conclusão: as duas falhas eram só do processo de teste, não do sistema nem dos testes
+  novos. Pendente: rodar a bateria completa mais uma vez, de forma limpa, para confirmar
+  12/12.
