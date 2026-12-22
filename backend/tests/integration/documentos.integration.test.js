@@ -116,6 +116,7 @@ test.before(async () => {
   F.mReciboPar = await modelo('Recibo do Parceiro', 'recibo_parceria');
   F.mReciboAcordoCli = await modelo('Recibo Consolidado Cliente', 'recibo_acordo_cliente');
   F.mReciboAcordoPar = await modelo('Recibo Consolidado Parceria', 'recibo_acordo_parceria');
+  F.mReciboAvulso = await modelo('Recibo Recebimento Avulso', 'recibo_avulso');
   F.mPartes = await modelo('Documento de Partes', 'multipessoas');
 });
 test.after(async () => {
@@ -373,10 +374,33 @@ test('modelos-gerar: prazo (pelo subtipo), pessoa (só os que cabem numa pessoa)
   assert.deepEqual(await nomes(`/api/documentos/modelos-gerar?ancora=pessoa_fisica&ancora_id=${F.maria}`), ['Declaração de Comparecimento', 'Procuração do Escritório']);
   assert.deepEqual(await nomes('/api/documentos/modelos-gerar?ancora=pagamento&ancora_id=1'), ['Recibo do Cliente']);
   assert.deepEqual(await nomes('/api/documentos/modelos-gerar?ancora=pagamento&ancora_id=1&beneficiario=parceiro'), ['Recibo do Parceiro']);
+  assert.deepEqual(await nomes('/api/documentos/modelos-gerar?ancora=pagamento&ancora_id=1&beneficiario=avulso'), ['Recibo Recebimento Avulso']);
   assert.deepEqual(await nomes('/api/documentos/modelos-gerar?ancora=acordo&ancora_id=1'), ['Recibo Consolidado Cliente']);
   assert.deepEqual(await nomes('/api/documentos/modelos-gerar?ancora=acordo&ancora_id=1&beneficiario=parceiro'), ['Recibo Consolidado Parceria']);
   assert.deepEqual(await nomes('/api/documentos/modelos-gerar?ancora=multipessoas'), ['Documento de Partes']);
   assert.deepEqual(await nomes('/api/documentos/modelos-gerar?ancora=origem_inventada&ancora_id=1'), []);
+});
+
+test('recibo de recebimento avulso: valor pago é o valor BRUTO (honorário é sempre 100% nesse tipo), forma e data vêm do RECEBIMENTO (nunca de um repasse), e o cliente vem do processo', async () => {
+  const forma = (await sql("INSERT INTO forma_pagamento (nome, uso_permitido) VALUES ('Pix', 'ambos')")).insertId;
+  const acordoId = (await sql(
+    `INSERT INTO acordo (processo_id, tipo, descricao, valor_total, qtd_parcelas, data_primeira, criado_por)
+     VALUES (1, 'avulso', 'Honorários combinados à parte', 1000, 1, '2026-06-01', 1)`
+  )).insertId;
+  const parcelaId = (await sql(
+    `INSERT INTO acordo_parcela (acordo_id, numero, vencimento, valor_bruto, honor_tipo, honor_percentual, honor_valor, valor_liquido,
+       status, recebido_em, recebimento_forma_id, recebimento_identificacao)
+     VALUES (?, 1, '2026-06-01', 1000, 'percent', 100, 1000, 0, 'pago', '2026-06-01', ?, 'PIX-ABC123')`,
+    [acordoId, forma]
+  )).insertId;
+
+  const ctx = await resolverVariaveis.resolver('pagamento', parcelaId, USUARIO, { tipoRecibo: 'avulso' });
+  assert.deepEqual(
+    { valor_pago: ctx.dados.valor_pago, forma_pagamento: ctx.dados.forma_pagamento, data_pagamento: ctx.dados.data_pagamento, identificacao_pagamento: ctx.dados.identificacao_pagamento, nome_cliente: ctx.dados.nome_cliente },
+    { valor_pago: '1.000,00', forma_pagamento: 'Pix', data_pagamento: '01/06/2026', identificacao_pagamento: 'PIX-ABC123', nome_cliente: 'Maria da Silva Souza' }
+  );
+  // Modelo do destino certo (recibo_avulso) é o único listado pra essa âncora.
+  assert.deepEqual(await (async () => (await get(`/api/documentos/modelos-gerar?ancora=pagamento&ancora_id=${parcelaId}&beneficiario=avulso`)).body.dados.map(m => m.nome))(), ['Recibo Recebimento Avulso']);
 });
 
 test('destinatário sugerido: a própria pessoa, ou o CLIENTE do processo; só e-mails ativos; sem origem = 400', async () => {

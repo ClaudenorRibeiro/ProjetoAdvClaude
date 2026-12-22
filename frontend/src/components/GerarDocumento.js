@@ -33,7 +33,7 @@ export default function GerarDocumentoBotao({ ancoraTipo, ancoraId, beneficiario
 
 // Modal de geração — exportado para também ser usado de forma controlada
 // por outras telas (ex.: no fluxo do "Fazer" em Prazos).
-// beneficiario (opcional): só usado em recibos (âncora 'pagamento') — 'cliente' | 'parceiro'.
+// beneficiario (opcional): só usado em recibos (âncora 'pagamento') — 'cliente' | 'parceiro' | 'avulso'.
 export function ModalGerar({ ancoraTipo, ancoraId, beneficiario, destinatarioTipo, destinatarioId, onFechar }) {
   const [modelos, setModelos]     = useState([]);
   const [carregando, setCarregando] = useState(true);

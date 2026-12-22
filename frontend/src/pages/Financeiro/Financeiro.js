@@ -1479,6 +1479,10 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
                           { label: 'Recibo — Cliente', icone: '📄',
                             oculto: !(temPermissao('documentos','cadastrar') && p.repasse_cliente_em && !semHonorario),
                             gerarDoc: { ancoraTipo: 'pagamento', ancoraId: p.id, beneficiario: 'cliente' } },
+                          { label: 'Recibo — Recebimento', icone: '📄',
+                            // Recebimento avulso: o escritório recebeu direto do contratante (sem repasse a cliente nenhum).
+                            oculto: !(temPermissao('documentos','cadastrar') && semHonorario && p.status === 'pago'),
+                            gerarDoc: { ancoraTipo: 'pagamento', ancoraId: p.id, beneficiario: 'avulso' } },
                           ...(p.parcerias || []).filter(pp => pp.repasse_em).map(pp => ({
                             label: `Recibo — Parceiro: ${pp.nome || 'Parceiro'}`, icone: '📄',
                             oculto: !temPermissao('documentos', 'cadastrar'),

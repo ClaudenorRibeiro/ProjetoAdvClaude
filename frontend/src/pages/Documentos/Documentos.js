@@ -22,6 +22,7 @@ function rotuloDestino(m) {
     case 'recibo_parceria': return { texto: 'Recibo: Parceria', cor: 'badge-roxo' };
     case 'recibo_acordo_cliente':  return { texto: 'Recibo consolidado: Cliente',  cor: 'badge-roxo' };
     case 'recibo_acordo_parceria': return { texto: 'Recibo consolidado: Parceria', cor: 'badge-roxo' };
+    case 'recibo_avulso':   return { texto: 'Recibo: Recebimento avulso', cor: 'badge-roxo' };
     case 'multipessoas':    return { texto: 'Partes (autores/réus)', cor: 'badge-verde' };
     case 'audiencia': return { texto: `Audiência: ${m.tipo_audiencia_nome || '—'}${mod ? ' · ' + mod : ''}`, cor: 'badge-azul' };
     case 'pericia':   return { texto: `Perícia: ${m.tipo_pericia_nome || '—'}`, cor: 'badge-azul' };
@@ -704,6 +705,7 @@ function ModalModelo({ modelo, onFechar, onBaixar }) {
               <option value="recibo_parceria">Recibo de parceria</option>
               <option value="recibo_acordo_cliente">Recibo consolidado do acordo: cliente</option>
               <option value="recibo_acordo_parceria">Recibo consolidado do acordo: parceria</option>
+              <option value="recibo_avulso">Recibo de recebimento avulso</option>
               <option value="audiencia">Comunicado de audiência</option>
               <option value="pericia">Documento de perícia</option>
               <option value="prazo">Documento de prazo</option>

@@ -598,6 +598,10 @@ async function resolverPessoa(tipo, pessoaId, usuario) {
 // Deriva-se do destino do modelo escolhido (recibo_cliente / recibo_parceria).
 async function resolverPagamento(parcelaId, usuario, opcoes = {}) {
   const ehParceiro = opcoes.tipoRecibo === 'parceiro';
+  // avulso: recibo do que o CONTRATANTE pagou ao escritório (recebimento avulso, sem repasse
+  // nenhum — honorário é sempre 100% nesse tipo de acordo). Diferente de cliente/parceiro,
+  // que documentam dinheiro SAINDO do escritório (repasse).
+  const ehAvulso   = opcoes.tipoRecibo === 'avulso';
   const [rows] = await pool.execute(
     `SELECT ap.*,
             a.processo_id, a.descricao AS acordo_descricao, a.valor_total AS acordo_valor_total,
@@ -634,9 +638,9 @@ async function resolverPagamento(parcelaId, usuario, opcoes = {}) {
   const proc = await blocoProcessoECliente(p.processo_id);
   const esc = await blocoEscritorio(usuario);
 
-  const valorPago    = ehParceiro ? Number(parceria.valor || 0) : Number(p.valor_liquido || 0);
-  const formaRepasse = ehParceiro ? (parceria.forma_rep_par || '') : (p.forma_rep_cli || '');
-  const dataRepasse  = ehParceiro ? parceria.repasse_em : p.repasse_cliente_em;
+  const valorPago    = ehParceiro ? Number(parceria.valor || 0) : ehAvulso ? Number(p.valor_bruto || 0) : Number(p.valor_liquido || 0);
+  const formaRepasse = ehParceiro ? (parceria.forma_rep_par || '') : ehAvulso ? (p.forma_receb || '') : (p.forma_rep_cli || '');
+  const dataRepasse  = ehParceiro ? parceria.repasse_em : ehAvulso ? p.recebido_em : p.repasse_cliente_em;
   const nomeParceiro = ehParceiro ? (parceria.nome || '') : '';
 
   const blocoPagamento = {
@@ -648,12 +652,12 @@ async function resolverPagamento(parcelaId, usuario, opcoes = {}) {
     valor_honorario_extenso: valorPorExtenso(p.honor_valor),
     valor_liquido:      moedaBR(p.valor_liquido),
     valor_parceria:     moedaBR(ehParceiro ? (parceria.valor || 0) : 0),
-    forma_pagamento:    formaRepasse,             // ótica do recibo: a forma do repasse
+    forma_pagamento:    formaRepasse,             // ótica do recibo: a forma do repasse (ou, no avulso, do recebimento)
     forma_repasse:      formaRepasse,
-    forma_recebimento:  p.forma_receb || '',      // como o réu pagou o escritório
+    forma_recebimento:  p.forma_receb || '',      // como o réu/contratante pagou o escritório
     identificacao_pagamento:   p.recebimento_identificacao || '',
     identificacao_recebimento: p.recebimento_identificacao || '',
-    data_pagamento:     dataBR(dataRepasse),      // data em que o beneficiário recebeu (repasse)
+    data_pagamento:     dataBR(dataRepasse),      // data em que o beneficiário recebeu (repasse) ou, no avulso, em que o escritório recebeu
     numero_parcela:     String(p.numero),
     total_parcelas:     String(p.total_parcelas),
     vencimento:         dataBR(p.vencimento),
@@ -663,7 +667,7 @@ async function resolverPagamento(parcelaId, usuario, opcoes = {}) {
 
   const dados = { ...(proc ? proc.dados : {}), ...blocoPagamento, ...esc };
 
-  const benef = ehParceiro ? `Parceiro ${nomeParceiro}`.trim() : 'Cliente';
+  const benef = ehParceiro ? `Parceiro ${nomeParceiro}`.trim() : (ehAvulso ? 'Recebimento' : 'Cliente');
   const refPartes = [];
   if (proc?.numeroProcesso) refPartes.push(`Proc ${proc.numeroProcesso}`);
   if (proc?.clienteNome) refPartes.push(`Cliente ${proc.clienteNome}`);

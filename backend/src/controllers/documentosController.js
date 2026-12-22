@@ -47,10 +47,10 @@ function uploadModelo(req, res, next) {
 
 // Normaliza o "destino" do modelo (a que situação ele se aplica) e limpa a classificação
 // (tipo/modalidade) conforme o destino. Destinos: comum | recibo_cliente | recibo_parceria |
-// recibo_acordo_cliente | recibo_acordo_parceria |
+// recibo_acordo_cliente | recibo_acordo_parceria | recibo_avulso |
 // audiencia (tipo+modalidade) | pericia (tipo) | prazo (subtipo).
 function normalizarDestino(body) {
-  const validos = ['comum', 'recibo_cliente', 'recibo_parceria', 'recibo_acordo_cliente', 'recibo_acordo_parceria', 'audiencia', 'pericia', 'prazo', 'multipessoas'];
+  const validos = ['comum', 'recibo_cliente', 'recibo_parceria', 'recibo_acordo_cliente', 'recibo_acordo_parceria', 'recibo_avulso', 'audiencia', 'pericia', 'prazo', 'multipessoas'];
   const destino = validos.includes(body.destino) ? body.destino : 'comum';
   const intOrNull = v => (v !== undefined && v !== null && v !== '' && !isNaN(parseInt(v, 10))) ? parseInt(v, 10) : null;
   const out = { destino, tipo_audiencia_id: null, modalidade: null, tipo_pericia_id: null, subtipo_prazo_id: null };
@@ -461,8 +461,10 @@ async function modelosParaGerar(req, res) {
       }
     }
     if (ancora === 'pagamento' && ancora_id) {
-      // Recibo de repasse: o beneficiário define o destino do modelo a listar.
-      const destino = req.query.beneficiario === 'parceiro' ? 'recibo_parceria' : 'recibo_cliente';
+      // Recibo de repasse (dinheiro saindo do escritório) ou, no recebimento avulso
+      // (sem repasse ao cliente), recibo do que o próprio contratante pagou ao escritório.
+      const destino = req.query.beneficiario === 'parceiro' ? 'recibo_parceria'
+        : req.query.beneficiario === 'avulso' ? 'recibo_avulso' : 'recibo_cliente';
       [rows] = await pool.execute(
         `SELECT id, nome FROM modelo_documento WHERE ativo = 1 AND destino = ? ORDER BY nome ASC`,
         [destino]
@@ -512,10 +514,12 @@ async function montarDocumento({ modelo_id, ancora_tipo, ancora_id, formato, usu
   if (!rows.length) { const e = new Error('Modelo não encontrado ou desativado'); e.userMessage = e.message; e.naoEncontrado = true; throw e; }
   const modelo = rows[0];
 
-  // Para recibos, o destino do modelo define se o valor é do cliente (líquido) ou do parceiro (repasse).
+  // Para recibos, o destino do modelo define o valor impresso: cliente (líquido, repasse), parceiro
+  // (repasse) ou avulso (o próprio valor recebido do contratante, sem repasse nenhum).
   // minutosAntes: opção do modelo para imprimir horário (audiência/perícia) X minutos antes do real (0 = real).
   const opcoes = {
-    tipoRecibo: ['recibo_parceria', 'recibo_acordo_parceria'].includes(modelo.destino) ? 'parceiro' : 'cliente',
+    tipoRecibo: ['recibo_parceria', 'recibo_acordo_parceria'].includes(modelo.destino) ? 'parceiro'
+      : modelo.destino === 'recibo_avulso' ? 'avulso' : 'cliente',
     destinatarioTipo: destinatario_tipo || null,
     destinatarioId: destinatario_id || null,
     minutosAntes: Number(modelo.minutos_antes) || 0,

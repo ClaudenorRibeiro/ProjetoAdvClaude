@@ -1148,3 +1148,38 @@ ganhou a prop `onFecharAoNavegar`, chamada no `onClick` do link — `ModalMeuHis
 confirmando que clicar no link chama `onFechar`. Verificado: `check-nomes-indefinidos` limpo,
 build de produção limpo, suíte de frontend completa 247/247.
 
+## 28. Recibo do Recebimento Avulso (22/12/2026)
+
+Usuário perguntou onde lançar um valor FIXO (sem percentual, sem processo com número ainda) e
+emitir nota fiscal ou recibo — resposta: "+ Recebimento Avulso" já existia pra isso (honorário
+100%, sem cliente beneficiário, sem multa), e Nota Fiscal já funcionava assim que a parcela é
+paga. Só faltava o **recibo** (documento .docx), porque as opções de "Recibo" existentes são
+todas de REPASSE (dinheiro saindo do escritório pro cliente ou pro parceiro) — no avulso o
+dinheiro fica no escritório, não tem repasse nenhum ao cliente.
+
+- **Novo destino de modelo**: `recibo_avulso` — documenta o que o CONTRATANTE pagou ao
+  escritório (o contrário dos recibos existentes, que documentam dinheiro saindo). Só mudança
+  de código: `destino` é `varchar(40)` livre, sem SQL novo.
+  - `backend/src/controllers/documentosController.js`: `recibo_avulso` na lista de destinos
+    aceitos; `modelosParaGerar` (âncora `pagamento`) aceita `beneficiario=avulso`;
+    `montarDocumento` deriva `tipoRecibo: 'avulso'` a partir do destino do modelo.
+  - `backend/src/services/variaveisResolver.js`, `resolverPagamento()`: ramo novo `ehAvulso` —
+    `valor_pago` = o valor BRUTO recebido (não o líquido, que no avulso é sempre 0 pro
+    cliente); `forma_pagamento`/`data_pagamento` vêm do RECEBIMENTO (`forma_receb`,
+    `recebido_em`), nunca de um repasse que não existe. O nome do cliente continua vindo do
+    processo (`blocoProcessoECliente`) — funciona mesmo sem "beneficiário" cadastrado no
+    acordo, porque usa as partes do processo (ex.: o próprio contratante como autor).
+  - `frontend/src/pages/Financeiro/Financeiro.js`: item **"Recibo — Recebimento"** no menu da
+    parcela, só aparece quando o acordo é avulso (`semHonorario`) e a parcela já está paga.
+  - `frontend/src/pages/Documentos/Documentos.js`: opção "Recibo de recebimento avulso" no
+    cadastro de modelo, com o badge "Recibo: Recebimento avulso" na lista.
+- **Testes novos**: `documentos.integration.test.js` (modelo do destino certo listado pra
+  `beneficiario=avulso`; `resolverPagamento` com dados reais de um acordo avulso confirma
+  valor/forma/data/cliente certos); `Financeiro.reciboAvulso.test.js` e
+  `Documentos.reciboAvulso.test.js` (condição de exibição do item de menu e do cadastro do
+  destino).
+- Verificado: `node --check`, bateria rápida do backend 183/183, `check-nomes-indefinidos`
+  limpo, build de produção limpo, suíte de frontend completa 249/249.
+- **Pendente**: o escritório ainda precisa cadastrar o próprio modelo .docx com destino
+  "Recibo de recebimento avulso" em Documentos (nenhum modelo vem pronto de fábrica).
+
