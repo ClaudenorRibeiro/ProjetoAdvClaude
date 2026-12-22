@@ -1066,3 +1066,14 @@ Investigando as 2 falhas do navegador (Playwright) que sobraram da última bater
   mantém o resultado da busca nova mesmo quando a antiga responde por último.
 - Verificado: `node --check`, `check-nomes-indefinidos`, build de produção, suíte de frontend
   completa 241/241 (240 + o teste novo).
+
+## 23. Bateria completa 12/12 confirmando as 4 correções (22/12/2026)
+
+Bateria completa no Windows (`TESTAR-COMPLETO.bat`) rodada de novo depois das correções das
+seções 20–22 (fuso do teste de Agenda, corrida no aviso do Google Agenda, contraste de cor na
+Agenda, corrida de requisições no Histórico de Documentos): **12/12 etapas aprovadas, TUDO
+PASSOU** — 183 testes rápidos do backend, 666 testes de integração (API + MySQL isolado), 241
+testes de frontend, build de produção limpo e 340 testes de navegador (Playwright, incluindo o
+de acessibilidade/contraste que cobre a Agenda). Nenhuma falha. As 4 correções de hoje ficam
+confirmadas; rascunho apto a ser testado pelo usuário no PC antes de qualquer decisão sobre o
+`main`.
