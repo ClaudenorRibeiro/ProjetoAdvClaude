@@ -324,7 +324,9 @@ export async function prepararNovoProcesso() {
     d.assuntoB = await id("INSERT INTO tblassuntoproc (nome, ativo) VALUES ('Assunto Novo B E2E', 1)");
     d.autor1 = await id("INSERT INTO pessoas_fisicas (nome, cpf) VALUES ('Alberto Autor E2E', '90000000001')");
     d.autor2 = await id("INSERT INTO pessoas_fisicas (nome, cpf) VALUES ('Beatriz Autora E2E', '90000000002')");
-    d.perito = await id("INSERT INTO pessoas_fisicas (nome, cpf) VALUES ('Perito Paulo E2E', '90000000003')");
+    // Profissão com "Perit" no nome — a busca de perito em Processos só mostra pessoa com essa profissão.
+    const profissaoPerito = await id("INSERT INTO profissao (nome) VALUES ('Perito Judicial E2E')");
+    d.perito = await id("INSERT INTO pessoas_fisicas (nome, cpf, profissao_id) VALUES ('Perito Paulo E2E', '90000000003', ?)", [profissaoPerito]);
     d.reu1 = await id("INSERT INTO pessoas_juridicas (razao_social, cnpj) VALUES ('Empresa Alfa E2E Ltda', '90000000000101')");
     d.reu2 = await id("INSERT INTO pessoas_juridicas (razao_social, cnpj) VALUES ('Empresa Beta E2E Ltda', '90000000000202')");
     await conn.execute("INSERT INTO advogados_freela (nome, oab) VALUES ('Avulso E2E', 'RJ 99999')");

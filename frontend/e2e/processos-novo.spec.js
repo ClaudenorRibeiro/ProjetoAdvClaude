@@ -63,7 +63,9 @@ test('@critical Novo Processo: abre com os valores iniciais certos (pasta sugeri
   await expect(janela(page).getByText('Será gerado ao adicionar autores e réus abaixo')).toBeVisible();
   await expect(janela(page).getByText('Nenhum autor adicionado')).toBeVisible();
   await expect(janela(page).getByText('Nenhum réu adicionado')).toBeVisible();
-  await expect(janela(page).getByText('Nenhum perito adicionado')).toBeVisible();
+  // Peritos: campo raramente usado — some por padrão, atrás de um checkbox desmarcado.
+  await expect(page.getByLabel('Adicionar peritos do processo (opcional)')).not.toBeChecked();
+  await expect(janela(page).getByPlaceholder('Buscar e adicionar perito...')).toHaveCount(0);
   await expect(page.getByLabel('Cliente do escritório')).toHaveValue('autor');                         // padrão: o cliente é o autor
   await expect(janela(page).getByText('Conhecimento E2E')).toBeVisible();                               // status pré-selecionado ("Conhecimento")
   await expect(janela(page).getByText('1ª Instância E2E')).toBeVisible();                               // instância pré-selecionada ("1ª ...")
@@ -149,8 +151,9 @@ test('@critical Novo Processo: partes — buscar (mínimo 2 letras), Física/Jur
   await expect(janela(page).getByText('Alberto Autor E2E(+1) X Empresa Alfa E2E Ltda', { exact: true })).toBeVisible();
   await autores.getByRole('button', { name: '×' }).last().click();
   await expect(janela(page).getByText('Alberto Autor E2E X Empresa Alfa E2E Ltda')).toBeVisible();
-  // perito (opcional): adicionar, repetido, remover
+  // perito (opcional, campo oculto por padrão): marcar o checkbox mostra o campo; adicionar, repetido, remover
   const peritos = grupo(page, 'Peritos do processo');
+  await page.getByLabel('Adicionar peritos do processo (opcional)').check();
   await peritos.getByPlaceholder('Buscar e adicionar perito...').fill('Paulo');
   await page.getByText('900.000.000-03 - Perito Paulo E2E').click();
   await expect(peritos.getByText('Perito Paulo E2E')).toBeVisible();
@@ -259,8 +262,9 @@ test('@critical Novo Processo: cadastro rápido de parte (física e jurídica) �
   await expect(reus.getByText('Comercial Rápida Teste Ltda')).toBeVisible();
   await expect(janela(page).getByText('Carlos Rápido Teste X Comercial Rápida Teste Ltda')).toBeVisible();
   expect((await noBanco("SELECT razao_social FROM pessoas_juridicas WHERE cnpj = '11222333000181'")).map(r => r.razao_social)).toEqual(['Comercial Rápida Teste Ltda']);
-  // perito: o "…" do perito abre a mesma janelinha
+  // perito: o "…" do perito abre a mesma janelinha (campo some por padrão — marca o checkbox primeiro)
   await expect(page.locator('.Toastify__toast')).toHaveCount(0, { timeout: 10000 });
+  await page.getByLabel('Adicionar peritos do processo (opcional)').check();
   await grupo(page, 'Peritos do processo').getByTitle('Cadastrar novo perito (conforme o tipo selecionado)').click();
   await expect(rapida(page).getByRole('heading', { name: 'Cadastrar Pessoa Física' })).toBeVisible();
   await rapida(page).getByRole('button', { name: 'Cancelar' }).click();
@@ -380,6 +384,7 @@ test('@critical Novo Processo: tipo, status, instância, fórum/vara, responsáv
   await expect(page.getByLabel('Observações')).toHaveValue('Observação de Teste do Processo');
   await semViolacoes(page, 'janela Novo Processo com os campos preenchidos');
   // os "…" de gerenciar auxiliares abrem a janela e fecham por ESC (o conteúdo dela é testado no passo B4)
+  await page.getByLabel('Adicionar peritos do processo (opcional)').check();   // perito some por padrão — mostra pra contar o "…" dele também
   const mais = janela(page).locator('button', { hasText: /^…$/ });
   await expect(mais).toHaveCount(10);                                                                      // tipo, status, instância, fórum, vara, assuntos + autor, réu, perito, OAB
   await grupo(page, 'Tipo').locator('button', { hasText: /^…$/ }).click();
@@ -518,6 +523,7 @@ test('@critical Novo Processo: criar com TUDO preenchido grava processo, partes,
   await adicionarParte(page, 'Autores — polo ativo', 'Buscar e adicionar autor...', 'Alberto', 'Alberto Autor E2E');
   await adicionarParte(page, 'Autores — polo ativo', 'Buscar e adicionar autor...', 'Beatriz', 'Beatriz Autora E2E');
   await adicionarParte(page, 'Réus — polo passivo', 'Buscar e adicionar réu...', 'Alfa', 'Empresa Alfa E2E Ltda');
+  await page.getByLabel('Adicionar peritos do processo (opcional)').check();
   await grupo(page, 'Peritos do processo').getByPlaceholder('Buscar e adicionar perito...').fill('Paulo');
   await page.getByText('900.000.000-03 - Perito Paulo E2E').click();
   await page.getByLabel('Cliente do escritório').selectOption('reu');
@@ -605,7 +611,7 @@ test('@critical Novo Processo: quem só pode CADASTRAR vê os "…" de tipo/stat
   const login = await criarUsuarioComPermissoes('socadastra', [['processos', null, 'visualizar'], ['processos', null, 'cadastrar']]);
   await loginPelaTela(page, login);
   await abrirNovoProcesso(page);
-  await expect(janela(page).locator('button', { hasText: /^…$/ })).toHaveCount(9);               // 10 do administrador, menos o de assuntos
+  await expect(janela(page).locator('button', { hasText: /^…$/ })).toHaveCount(8);               // 9 do administrador (perito oculto por padrão), menos o de assuntos
   await expect(grupo(page, 'Assuntos').locator('button', { hasText: /^…$/ })).toHaveCount(0);
   await expect(grupo(page, 'Tipo').locator('button', { hasText: /^…$/ })).toHaveCount(1);
   await semViolacoes(page, 'janela Novo Processo para quem só cadastra');

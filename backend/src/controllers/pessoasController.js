@@ -307,11 +307,14 @@ async function listarFisicas(req, res) {
       )`;
     }
 
-    // Filtra apenas pessoas físicas cuja profissão começa com "Perícia" (para perícias)
+    // Filtra apenas pessoas físicas cuja profissão CONTÉM "perit" ou "peric" em qualquer parte
+    // do nome (pega "Perito", "Perita", "Perícia", "Médico Perito" etc. — o acento e a
+    // maiúscula não importam, a colação do banco já é acento/caixa-insensível).
+    // Usado pelo campo de perito nas Perícias e pelo campo "Peritos do processo".
     if (somente_peritos) {
       where += ` AND EXISTS (
         SELECT 1 FROM profissao pr
-        WHERE pr.id = pf.profissao_id AND pr.nome LIKE 'Perícia%'
+        WHERE pr.id = pf.profissao_id AND (pr.nome LIKE '%perit%' OR pr.nome LIKE '%peric%')
       )`;
     }
 

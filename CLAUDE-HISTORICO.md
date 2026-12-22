@@ -1202,3 +1202,32 @@ vir já selecionado, pra quem quiser outro número só digitar por cima, sem apa
   completa 249/249 (o e2e precisa rodar na bateria completa do Windows pra confirmar de
   verdade no navegador).
 
+## 30. Campo "Peritos do processo" some atrás de um checkbox + busca de perito filtra por profissão (22/12/2026)
+
+Pedido do usuário: o campo "Peritos do processo" (Novo e Editar Processo) quase nunca é usado —
+virou um checkbox "Adicionar peritos do processo (opcional)", desmarcado por padrão (campo
+some). Na edição, se o processo JÁ TEM 1+ peritos, o checkbox já nasce marcado (campo visível),
+pra nunca esconder um dado que já existe.
+
+Antes de codar, o usuário também apontou (com print) que a busca de perito mostrava QUALQUER
+pessoa física, sem filtrar por profissão — corrigido junto:
+
+- **Backend** (`backend/src/controllers/pessoasController.js`, `listarFisicas`): o filtro
+  `somente_peritos` (que já existia, usado hoje só em Perícias) casava só profissão que
+  COMEÇA com "Perícia". Ampliado pra casar profissão que CONTÉM "perit" ou "peric" em
+  qualquer parte do nome — pega "Perito", "Perita", "Perícia", "Médico Perito" etc. (o banco
+  já é acento/caixa-insensível, `utf8mb4_0900_ai_ci`). Teste novo cobrindo a ampliação.
+- **Frontend** (`frontend/src/pages/Processos/Processos.js`): a busca de perito (Novo e
+  Editar) passa a mandar `somente_peritos: 1` — antes não filtrava nada. `buscarPessoas()`
+  ganhou um 4º parâmetro opcional (`extra`) pra isso, sem duplicar a função.
+- Teste novo (fonte): `Processos.peritosCheckbox.test.js`. e2e ajustados:
+  `frontend/e2e/processos-novo.spec.js` (campo começa oculto; testes que usam perito agora
+  marcam o checkbox antes; contagem de "…" ajustada pros dois casos — oculto por padrão e
+  visível); fixture `frontend/e2e/helpers.js` (`Perito Paulo E2E`) ganhou profissão "Perito
+  Judicial E2E", senão a busca com o novo filtro não acharia mais essa pessoa.
+  `processos-editar.spec.js` não precisou mudar (o processo de teste já tem perito, então o
+  campo já nasce visível).
+- Verificado: `node --check`, bateria rápida do backend 183/183, `check-nomes-indefinidos`
+  limpo, build de produção limpo, suíte de frontend completa 253/253 (e2e precisa confirmar
+  na bateria completa do Windows).
+

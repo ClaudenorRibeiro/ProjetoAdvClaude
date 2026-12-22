@@ -574,6 +574,9 @@ export function ModalNovoProcesso({ pastaId, processoBase, apensoDe = null, onFe
   const [autores, setAutores] = useState([]);
   const [reus, setReus]       = useState([]);
   const [peritos, setPeritos] = useState([]);   // peritos vinculados ao processo (opcional)
+  // Campo "Peritos do processo" quase nunca é usado — some por padrão pra deixar a tela mais
+  // limpa; um checkbox mostra/oculta (aqui sempre começa oculto: processo novo não tem perito).
+  const [mostrarPeritos, setMostrarPeritos] = useState(false);
   const [oabs, setOabs]       = useState([]);   // OABs vinculadas ao processo (opcional)
   const [advogadosDisponiveis, setAdvogadosDisponiveis] = useState([]); // usuários + avulsos, p/ SeletorOabsProcesso
 
@@ -825,13 +828,14 @@ export function ModalNovoProcesso({ pastaId, processoBase, apensoDe = null, onFe
     || temPermissao('processos.assuntos','alterar')
     || temPermissao('processos.assuntos','excluir');
 
-  // Busca pessoas físicas ou jurídicas conforme o tipo selecionado
-  async function buscarPessoas(termo, tipo, setResultados) {
+  // Busca pessoas físicas ou jurídicas conforme o tipo selecionado.
+  // extra (opcional): filtros a mais na busca — ex. somente_peritos (ver busca de perito abaixo).
+  async function buscarPessoas(termo, tipo, setResultados, extra = {}) {
     if (termo.length < 2) { setResultados([]); return; }
     try {
       const fn = tipo === 'fisica' ? pessoasAPI.listarFisicas : pessoasAPI.listarJuridicas;
       // selecao: 1 → só nome/CPF (ou razão social/CNPJ), quem começa pelo termo primeiro.
-      const { data } = await fn({ busca: termo, limite: 8, selecao: 1 });
+      const { data } = await fn({ busca: termo, limite: 8, selecao: 1, ...extra });
       if (data.ok) setResultados(data.dados.registros);
     } catch {}
   }
@@ -1174,47 +1178,55 @@ export function ModalNovoProcesso({ pastaId, processoBase, apensoDe = null, onFe
           {/* === OAB(s) DO PROCESSO === */}
           <SeletorOabsProcesso oabs={oabs} onChange={setOabs} opcoes={advogadosDisponiveis} onOpcoesAtualizadas={setAdvogadosDisponiveis} />
 
-          {/* === PERITOS DO PROCESSO (opcional) === */}
+          {/* === PERITOS DO PROCESSO (opcional, campo raramente usado — some atrás do checkbox) === */}
           <div className="form-group">
-            <label className="form-label">Peritos do processo (opcional)</label>
-            <div style={{ display: 'flex', gap: '8px', marginBottom: '6px' }}>
-              <select aria-label="Tipo de pessoa do perito" className="form-control" style={{ maxWidth: '130px' }}
-                value={tipoPerito}
-                onChange={e => { setTipoPerito(e.target.value); setResultPerito([]); setBuscaPerito(''); }}>
-                <option value="fisica">Física</option>
-                <option value="juridica">Jurídica</option>
-              </select>
-              <div style={{ flex: 1, position: 'relative' }}>
-                <input className="form-control" placeholder="Buscar e adicionar perito..."
-                  value={buscaPerito}
-                  onChange={e => { setBuscaPerito(e.target.value); buscarPessoas(e.target.value, tipoPerito, setResultPerito); }} />
-                {resultPerito.length > 0 && (
-                  <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: '#fff', border: '1px solid #ddd', borderRadius: '6px', zIndex: 20, maxHeight: '160px', overflowY: 'auto', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}>
-                    {resultPerito.map(p => (
-                      <div key={p.id}
-                        style={{ padding: '8px 12px', cursor: 'pointer', borderBottom: '1px solid #f0f0f0', fontSize: '13px' }}
-                        onClick={() => adicionarParte(p, tipoPerito, peritos, setPeritos, [], setBuscaPerito, setResultPerito)}>
-                        {labelPessoaSelecao(p, tipoPerito)}
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 'normal', cursor: 'pointer' }}>
+              <input type="checkbox" checked={mostrarPeritos}
+                onChange={e => setMostrarPeritos(e.target.checked)} />
+              Adicionar peritos do processo (opcional)
+            </label>
+            {mostrarPeritos && (
+              <>
+                <div style={{ display: 'flex', gap: '8px', marginTop: '8px', marginBottom: '6px' }}>
+                  <select aria-label="Tipo de pessoa do perito" className="form-control" style={{ maxWidth: '130px' }}
+                    value={tipoPerito}
+                    onChange={e => { setTipoPerito(e.target.value); setResultPerito([]); setBuscaPerito(''); }}>
+                    <option value="fisica">Física</option>
+                    <option value="juridica">Jurídica</option>
+                  </select>
+                  <div style={{ flex: 1, position: 'relative' }}>
+                    <input className="form-control" placeholder="Buscar e adicionar perito..."
+                      value={buscaPerito}
+                      onChange={e => { setBuscaPerito(e.target.value); buscarPessoas(e.target.value, tipoPerito, setResultPerito, { somente_peritos: 1 }); }} />
+                    {resultPerito.length > 0 && (
+                      <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: '#fff', border: '1px solid #ddd', borderRadius: '6px', zIndex: 20, maxHeight: '160px', overflowY: 'auto', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}>
+                        {resultPerito.map(p => (
+                          <div key={p.id}
+                            style={{ padding: '8px 12px', cursor: 'pointer', borderBottom: '1px solid #f0f0f0', fontSize: '13px' }}
+                            onClick={() => adicionarParte(p, tipoPerito, peritos, setPeritos, [], setBuscaPerito, setResultPerito)}>
+                            {labelPessoaSelecao(p, tipoPerito)}
+                          </div>
+                        ))}
                       </div>
-                    ))}
+                    )}
                   </div>
-                )}
-              </div>
-              <button type="button" className="btn btn-outline"
-                title="Cadastrar novo perito (conforme o tipo selecionado)"
-                style={{ padding: '0 12px', fontSize: '16px', flexShrink: 0 }}
-                aria-label="Cadastrar novo perito" onClick={() => setCadastroRapido('perito')}>…</button>
-            </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', minHeight: '28px' }}>
-              {peritos.map((pe, i) => (
-                <span key={i} style={{ background: '#ede9fe', color: '#5b21b6', borderRadius: '20px', padding: '4px 12px', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  {pe.nome}
-                  <button onClick={() => removerParte(i, peritos, setPeritos)}
-                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#5b21b6', fontWeight: 'bold', padding: '0', lineHeight: '1', fontSize: '14px' }}>×</button>
-                </span>
-              ))}
-              {peritos.length === 0 && <span style={{ color: '#5b6472', fontSize: '13px' }}>Nenhum perito adicionado</span>}
-            </div>
+                  <button type="button" className="btn btn-outline"
+                    title="Cadastrar novo perito (conforme o tipo selecionado)"
+                    style={{ padding: '0 12px', fontSize: '16px', flexShrink: 0 }}
+                    aria-label="Cadastrar novo perito" onClick={() => setCadastroRapido('perito')}>…</button>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', minHeight: '28px' }}>
+                  {peritos.map((pe, i) => (
+                    <span key={i} style={{ background: '#ede9fe', color: '#5b21b6', borderRadius: '20px', padding: '4px 12px', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      {pe.nome}
+                      <button onClick={() => removerParte(i, peritos, setPeritos)}
+                        style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#5b21b6', fontWeight: 'bold', padding: '0', lineHeight: '1', fontSize: '14px' }}>×</button>
+                    </span>
+                  ))}
+                  {peritos.length === 0 && <span style={{ color: '#5b6472', fontSize: '13px' }}>Nenhum perito adicionado</span>}
+                </div>
+              </>
+            )}
           </div>
 
           {/* Número CNJ + Número de Protocolo (lado a lado) */}
@@ -1437,6 +1449,9 @@ export function ModalEditarProcesso({ processo, onFechar, somenteLeitura = false
   const [peritos, setPeritos] = useState(
     (processo.peritos || []).map(p => ({ pessoa_id: p.pessoa_id, tipo_pessoa: p.tipo_pessoa, nome: p.nome }))
   );
+  // Campo some por padrão (raramente usado) — mas processo que JÁ TEM perito abre com o campo
+  // visível direto, pra não esconder um dado que já existe.
+  const [mostrarPeritos, setMostrarPeritos] = useState((processo.peritos || []).length > 0);
   const [assuntosSelecionados, setAssuntosSelecionados] = useState(
     (processo.assuntos || []).map(a => a.assunto_id)
   );
@@ -1512,13 +1527,13 @@ export function ModalEditarProcesso({ processo, onFechar, somenteLeitura = false
     || temPermissao('processos.assuntos','alterar')
     || temPermissao('processos.assuntos','excluir'));
 
-  async function buscarPessoas(termo, tipo, setResultados) {
+  async function buscarPessoas(termo, tipo, setResultados, extra = {}) {
     if (leitura) return;
     if (termo.length < 2) { setResultados([]); return; }
     try {
       const fn = tipo === 'fisica' ? pessoasAPI.listarFisicas : pessoasAPI.listarJuridicas;
       // selecao: 1 → só nome/CPF (ou razão social/CNPJ), quem começa pelo termo primeiro.
-      const { data } = await fn({ busca: termo, limite: 8, selecao: 1 });
+      const { data } = await fn({ busca: termo, limite: 8, selecao: 1, ...extra });
       if (data.ok) setResultados(data.dados.registros);
     } catch {}
   }
@@ -1783,49 +1798,57 @@ export function ModalEditarProcesso({ processo, onFechar, somenteLeitura = false
           {/* === OAB(s) DO PROCESSO === */}
           <SeletorOabsProcesso oabs={oabs} onChange={setOabs} opcoes={advogadosDisponiveis} onOpcoesAtualizadas={setAdvogadosDisponiveis} somenteLeitura={leitura} />
 
-          {/* === PERITOS DO PROCESSO (opcional) === */}
+          {/* === PERITOS DO PROCESSO (opcional, campo raramente usado — some atrás do checkbox) === */}
           <div className="form-group">
-            <label className="form-label">Peritos do processo (opcional)</label>
-            <div style={{ display: 'flex', gap: '8px', marginBottom: '6px' }}>
-              <select aria-label="Tipo de pessoa do perito" className="form-control" style={{ maxWidth: '130px' }}
-                value={tipoPerito}
-                onChange={e => { setTipoPerito(e.target.value); setResultPerito([]); setBuscaPerito(''); }}>
-                <option value="fisica">Física</option>
-                <option value="juridica">Jurídica</option>
-              </select>
-              <div style={{ flex: 1, position: 'relative' }}>
-                <input className="form-control" placeholder="Buscar e adicionar perito..."
-                  value={buscaPerito}
-                  onChange={e => { setBuscaPerito(e.target.value); buscarPessoas(e.target.value, tipoPerito, setResultPerito); }} />
-                {resultPerito.length > 0 && (
-                  <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: '#fff', border: '1px solid #ddd', borderRadius: '6px', zIndex: 20, maxHeight: '160px', overflowY: 'auto', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}>
-                    {resultPerito.map(p => (
-                      <div key={p.id}
-                        style={{ padding: '8px 12px', cursor: 'pointer', borderBottom: '1px solid #f0f0f0', fontSize: '13px' }}
-                        onClick={() => adicionarParte(p, tipoPerito, peritos, setPeritos, [], setBuscaPerito, setResultPerito)}>
-                        {labelPessoaSelecao(p, tipoPerito)}
+            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 'normal', cursor: 'pointer' }}>
+              <input type="checkbox" checked={mostrarPeritos}
+                onChange={e => setMostrarPeritos(e.target.checked)} />
+              Adicionar peritos do processo (opcional)
+            </label>
+            {mostrarPeritos && (
+              <>
+                <div style={{ display: 'flex', gap: '8px', marginTop: '8px', marginBottom: '6px' }}>
+                  <select aria-label="Tipo de pessoa do perito" className="form-control" style={{ maxWidth: '130px' }}
+                    value={tipoPerito}
+                    onChange={e => { setTipoPerito(e.target.value); setResultPerito([]); setBuscaPerito(''); }}>
+                    <option value="fisica">Física</option>
+                    <option value="juridica">Jurídica</option>
+                  </select>
+                  <div style={{ flex: 1, position: 'relative' }}>
+                    <input className="form-control" placeholder="Buscar e adicionar perito..."
+                      value={buscaPerito}
+                      onChange={e => { setBuscaPerito(e.target.value); buscarPessoas(e.target.value, tipoPerito, setResultPerito, { somente_peritos: 1 }); }} />
+                    {resultPerito.length > 0 && (
+                      <div style={{ position: 'absolute', top: '100%', left: 0, right: 0, background: '#fff', border: '1px solid #ddd', borderRadius: '6px', zIndex: 20, maxHeight: '160px', overflowY: 'auto', boxShadow: '0 4px 12px rgba(0,0,0,0.1)' }}>
+                        {resultPerito.map(p => (
+                          <div key={p.id}
+                            style={{ padding: '8px 12px', cursor: 'pointer', borderBottom: '1px solid #f0f0f0', fontSize: '13px' }}
+                            onClick={() => adicionarParte(p, tipoPerito, peritos, setPeritos, [], setBuscaPerito, setResultPerito)}>
+                            {labelPessoaSelecao(p, tipoPerito)}
+                          </div>
+                        ))}
                       </div>
-                    ))}
+                    )}
                   </div>
-                )}
-              </div>
-              <button type="button" className="btn btn-outline"
-                title="Cadastrar novo perito (conforme o tipo selecionado)"
-                style={{ padding: '0 12px', fontSize: '16px', flexShrink: 0 }}
-                aria-label="Cadastrar novo perito" onClick={() => setCadastroRapido('perito')}>…</button>
-            </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', minHeight: '28px' }}>
-              {peritos.map((pe, i) => (
-                <span key={i} style={{ background: '#ede9fe', color: '#5b21b6', borderRadius: '20px', padding: '4px 12px', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  {pe.nome}
-                  {!leitura && (
-                    <button onClick={() => removerParte(i, peritos, setPeritos)}
-                      style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#5b21b6', fontWeight: 'bold', padding: '0', lineHeight: '1', fontSize: '14px' }}>×</button>
-                  )}
-                </span>
-              ))}
-              {peritos.length === 0 && <span style={{ color: '#5b6472', fontSize: '13px' }}>Nenhum perito adicionado</span>}
-            </div>
+                  <button type="button" className="btn btn-outline"
+                    title="Cadastrar novo perito (conforme o tipo selecionado)"
+                    style={{ padding: '0 12px', fontSize: '16px', flexShrink: 0 }}
+                    aria-label="Cadastrar novo perito" onClick={() => setCadastroRapido('perito')}>…</button>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', minHeight: '28px' }}>
+                  {peritos.map((pe, i) => (
+                    <span key={i} style={{ background: '#ede9fe', color: '#5b21b6', borderRadius: '20px', padding: '4px 12px', fontSize: '13px', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                      {pe.nome}
+                      {!leitura && (
+                        <button onClick={() => removerParte(i, peritos, setPeritos)}
+                          style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#5b21b6', fontWeight: 'bold', padding: '0', lineHeight: '1', fontSize: '14px' }}>×</button>
+                      )}
+                    </span>
+                  ))}
+                  {peritos.length === 0 && <span style={{ color: '#5b6472', fontSize: '13px' }}>Nenhum perito adicionado</span>}
+                </div>
+              </>
+            )}
           </div>
 
           {/* Número CNJ + Número de Protocolo (lado a lado) */}

@@ -311,6 +311,20 @@ test('física — listar: busca por nome, CPF, RG e telefone; só ativos; ordem 
   assert.ok(a && c && d);
 });
 
+test('física — somente_peritos: casa profissão que CONTÉM "perit"/"peric" em qualquer parte (não só começando com "Perícia")', async () => {
+  const marca = `Perit${Date.now() % 100000}`;
+  const profPericia = (await sql("INSERT INTO profissao (nome) VALUES (?)", [`Perícia Contábil ${marca}`])).insertId;
+  const profPerito = (await sql("INSERT INTO profissao (nome) VALUES (?)", [`Perito Judicial ${marca}`])).insertId;
+  const profMedicoPerito = (await sql("INSERT INTO profissao (nome) VALUES (?)", [`Médico Perito ${marca}`])).insertId;
+  const profOutra = (await sql("INSERT INTO profissao (nome) VALUES (?)", [`Contador ${marca}`])).insertId;
+  await criarPF({ nome: `${marca} Pericia`, profissao_id: profPericia });
+  await criarPF({ nome: `${marca} Perito`, profissao_id: profPerito });
+  await criarPF({ nome: `${marca} MedicoPerito`, profissao_id: profMedicoPerito });
+  await criarPF({ nome: `${marca} Outra`, profissao_id: profOutra });
+  const nomes = (await api().get(`/api/pessoas/fisicas?busca=${marca}&somente_peritos=1`)).body.dados.registros.map(r => r.nome);
+  assert.deepEqual(nomes.sort(), [`${marca} MedicoPerito`, `${marca} Perito`, `${marca} Pericia`].sort());
+});
+
 test('física — listar: paginação, "qtde_proc", etiqueta do escritório, advogados e peritos', async () => {
   const marca = `Pag${Date.now() % 100000}`;
   const ids = [];
