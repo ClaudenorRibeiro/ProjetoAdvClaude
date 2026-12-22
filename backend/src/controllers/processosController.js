@@ -8,7 +8,7 @@ const { pool } = require('../config/database');
 const { sucesso, erro, naoEncontrado, erroInterno } = require('../utils/response');
 const auditoria = require('../middleware/auditoria');
 const { parseMoeda, pastaFormatadaSql, escaparLike, paginacao, numeroPastaValido } = require('../utils/helpers');
-const { texto, lerTextos } = require('../utils/camposTexto');
+const { texto, lerTextos, lerProtocolo } = require('../utils/camposTexto');
 const { comIdNumerico } = require('../utils/rotasSeguras');
 const { motivoDeNaoArquivar } = require('../utils/pendenciasProcesso');
 const apenso = require('../utils/apensoProcesso');
@@ -686,7 +686,9 @@ async function criarProcesso(req, res) {
     // Verifica duplicidade de numProc e de protocolo (ignora null/vazio). Processo comum: não repete entre os comuns e não pode ser
     // número de apenso; apenso: só não repete dentro da própria pasta (o mesmo número vale em várias pastas) — ver utils/apensoProcesso.js
     const numProcLimpo = numProc?.trim() || null;
-    const protocoloLimpo = protocolo?.trim() || null;
+    const protocoloLido = lerProtocolo(protocolo);
+    if (protocoloLido.erro) { await conn.rollback(); return erro(res, protocoloLido.erro); }
+    const protocoloLimpo = protocoloLido.valor;
     const repetido = await apenso.conferirRepetidos(conn, numProcLimpo, protocoloLimpo, {
       ficha: 'novo', apensoNaPasta: ehApenso ? pastaId : null,
     });
@@ -933,7 +935,9 @@ async function atualizarProcesso(req, res) {
     const statusMudou = statusAnteriorId !== statusNovoId;
     const eraApenso = antes[0].apenso_de_id !== null;
     const numProcLimpo = numProc?.trim() || null;
-    const protocoloLimpo = protocolo?.trim() || null;
+    const protocoloLido = lerProtocolo(protocolo);
+    if (protocoloLido.erro) { await conn.rollback(); return erro(res, protocoloLido.erro); }
+    const protocoloLimpo = protocoloLido.valor;
 
     // O vínculo de apenso não muda depois de criado (nem vira apenso um processo comum, nem o contrário).
     const vinculoEnviado = apenso_de_id === undefined || apenso_de_id === '' ? null : apenso_de_id;

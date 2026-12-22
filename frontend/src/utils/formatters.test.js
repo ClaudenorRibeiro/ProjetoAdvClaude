@@ -143,4 +143,15 @@ describe('formatadores e validadores compartilhados', () => {
     expect(f.haQuantoTempo(antes(-10), agora)).toBe('há 0 min');   // relógio adiantado nunca dá tempo negativo
     for (const ruim of [null, undefined, '', 'abc']) expect(f.haQuantoTempo(ruim, agora)).toBe('');
   });
+
+  it('Número de Protocolo: bloqueia caractere especial digitando, corta em 60; ao sair do campo, espaço vira "-"', () => {
+    expect(f.filtrarCaracteresProtocolo('PROT!2026@#$%¨&*()+')).toBe('PROT2026');
+    expect(f.filtrarCaracteresProtocolo('2026.001/SP')).toBe('2026.001/SP');
+    expect(f.filtrarCaracteresProtocolo('protoco de teste')).toBe('protoco de teste');   // espaço continua espaço enquanto digita
+    expect(f.filtrarCaracteresProtocolo('A'.repeat(70)).length).toBe(60);
+    expect(f.normalizarProtocolo('  protoco de teste  ')).toBe('protoco-de-teste');
+    expect(f.normalizarProtocolo('PROT  2026')).toBe('PROT-2026');                        // vários espaços seguidos viram um hífen só
+    expect(f.normalizarProtocolo('')).toBe('');
+    expect(f.normalizarProtocolo(null)).toBe('');
+  });
 });

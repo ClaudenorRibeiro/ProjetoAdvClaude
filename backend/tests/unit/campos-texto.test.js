@@ -1,7 +1,7 @@
 // Leitura segura de campos de texto vindos da tela (nome obrigatório, limite do banco, não-texto).
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { texto, lerTextos, horaDoDia } = require('../../src/utils/camposTexto');
+const { texto, lerTextos, horaDoDia, lerProtocolo } = require('../../src/utils/camposTexto');
 
 test('texto: limpa espaços; vazio obrigatório é erro; vazio opcional vira nulo', () => {
   assert.deepEqual(texto('  Fórum  ', { rotulo: 'Nome', max: 50, obrigatorio: true }), { valor: 'Fórum' });
@@ -52,4 +52,19 @@ test('horaDoDia: aceita HH:MM e HH:MM:SS que existem; vazia = não informada; o 
   assert.deepEqual(horaDoDia(''), { valor: null });
   assert.deepEqual(horaDoDia(undefined), { valor: null });
   for (const ruim of ['24:00', '12:60', '9:30', 'abc', 930, ['09:30'], '09:30:99']) assert.deepEqual(horaDoDia(ruim, { rotulo: 'Hora de início' }), { erro: 'Hora de início inválida (use HH:MM)' });
+});
+
+test('lerProtocolo: tira espaço das pontas, troca espaço do meio por "-", até 60 caracteres, só letra/número/"-"/"."/"/"', () => {
+  assert.deepEqual(lerProtocolo('  protoco de teste  '), { valor: 'protoco-de-teste' });
+  assert.deepEqual(lerProtocolo('2026.001/SP'), { valor: '2026.001/SP' });
+  assert.deepEqual(lerProtocolo('PROT  2026'), { valor: 'PROT-2026' });   // vários espaços seguidos viram um hífen só
+  assert.deepEqual(lerProtocolo(''), { valor: null });
+  assert.deepEqual(lerProtocolo('   '), { valor: null });
+  assert.deepEqual(lerProtocolo(null), { valor: null });
+  assert.deepEqual(lerProtocolo(undefined), { valor: null });
+  assert.deepEqual(lerProtocolo('A'.repeat(60)), { valor: 'A'.repeat(60) });
+  assert.deepEqual(lerProtocolo('A'.repeat(61)), { erro: 'Número de protocolo muito longo (máximo 60 caracteres)' });
+  for (const ruim of ['PROT!2026', 'PROT@2026', 'PROT#2026', 'PROT$2026', 'PROT%2026', 'PROT&2026', 'PROT*2026', 'PROT(2026)', 'PROT+2026'])
+    assert.deepEqual(lerProtocolo(ruim), { erro: 'Número de protocolo só pode ter letras, números, "-", "." e "/"' }, ruim);
+  for (const ruim of [123, ['x'], { a: 1 }, true]) assert.deepEqual(lerProtocolo(ruim), { erro: 'Número de protocolo inválido' }, JSON.stringify(ruim));
 });

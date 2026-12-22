@@ -1231,3 +1231,25 @@ pessoa física, sem filtrar por profissão — corrigido junto:
   limpo, build de produção limpo, suíte de frontend completa 253/253 (e2e precisa confirmar
   na bateria completa do Windows).
 
+## 31. Normalização do campo "Número de Protocolo" (22/12/2026)
+
+Pedido do usuário (com print): o campo "Número de Protocolo" (Novo e Editar Processo) precisa
+tirar espaço das pontas, trocar espaço do meio por "-", ter no máximo 200 caracteres e não
+aceitar caractere especial. Antes de codar, achei que a coluna do banco é `varchar(60)` (não
+200) — o usuário decidiu **manter 60** (sem alterar o banco, sem SQL nenhum) e permitir também
+ponto (`.`) e barra (`/`) além de letra, número e hífen (comuns em número de protocolo).
+
+- **Backend** (`backend/src/utils/camposTexto.js`): nova função `lerProtocolo()` — tira espaço
+  das pontas, troca espaço(s) do meio por um único "-", recusa acima de 60 caracteres e só
+  aceita letra/número/"-"/"."/"/" (usa `\p{L}\p{N}` — Unicode, cobre acento). Ligada em
+  `backend/src/controllers/processosController.js`, nas duas rotas (`criarProcesso` e
+  `atualizarProcesso`), no lugar do `protocolo?.trim() || null` que não validava nada.
+- **Frontend** (`frontend/src/utils/formatters.js`): `filtrarCaracteresProtocolo()` (bloqueia
+  caractere especial JÁ digitando, corta em 60) no `onChange`; `normalizarProtocolo()` (troca
+  espaço por "-", mesma regra do servidor) no `onBlur` — nas duas janelas
+  (`frontend/src/pages/Processos/Processos.js`, Novo e Editar Processo).
+- Teste novo no backend (`lerProtocolo`) e no frontend (as duas funções novas de formatters).
+- Verificado: `node --check`, bateria rápida do backend 183+1/184 (incluso o novo),
+  `check-nomes-indefinidos` limpo, build de produção limpo, suíte de frontend completa
+  254/254.
+

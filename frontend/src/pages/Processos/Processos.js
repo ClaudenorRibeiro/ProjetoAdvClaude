@@ -7,7 +7,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { processosAPI, pessoasAPI, etiquetasAPI } from '../../services/api';
 import { EtiquetaCelula, LegendaEtiquetasPessoais, itemEtiquetasSubmenu } from '../../components/Etiquetas';
-import { formatarNumeroPasta, mascaraCNJ, toTitleCase, formatarDataHora } from '../../utils/formatters';
+import { formatarNumeroPasta, mascaraCNJ, toTitleCase, formatarDataHora, filtrarCaracteresProtocolo, normalizarProtocolo } from '../../utils/formatters';
 import { useAuth } from '../../context/AuthContext';
 import { toast } from 'react-toastify';
 import ModalConfirmar from '../../components/ui/ModalConfirmar';
@@ -1252,7 +1252,8 @@ export function ModalNovoProcesso({ pastaId, processoBase, apensoDe = null, onFe
               <input aria-label="Número de Protocolo"
                 className="form-control"
                 value={form.protocolo}
-                onChange={e => set('protocolo', e.target.value)}
+                onChange={e => set('protocolo', filtrarCaracteresProtocolo(e.target.value))}
+                onBlur={() => set('protocolo', normalizarProtocolo(form.protocolo))}
                 placeholder="Protocolo (antes de existir o nº CNJ)"
                 maxLength={60}
               />
@@ -1868,7 +1869,8 @@ export function ModalEditarProcesso({ processo, onFechar, somenteLeitura = false
               <input aria-label="Número de Protocolo" className="form-control"
                 value={form.protocolo}
                 disabled={leitura}
-                onChange={e => set('protocolo', e.target.value)}
+                onChange={e => set('protocolo', filtrarCaracteresProtocolo(e.target.value))}
+                onBlur={() => set('protocolo', normalizarProtocolo(form.protocolo))}
                 placeholder="Protocolo (antes de existir o nº CNJ)"
                 maxLength={60} />
             </div>

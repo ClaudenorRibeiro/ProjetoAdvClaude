@@ -55,4 +55,18 @@ function inteiroPositivo(bruto, { rotulo = 'Valor', max = 2147483647 } = {}) {
   return { valor: n };
 }
 
-module.exports = { texto, lerTextos, dataIso, horaDoDia, inteiroPositivo };
+// Número de Protocolo do processo: tira espaço das pontas, troca espaço(s) do meio por "-",
+// só aceita letra, número, hífen, ponto e barra (limite da coluna: 60 caracteres). Vazio = null.
+function lerProtocolo(bruto) {
+  if (bruto === undefined || bruto === null) return { valor: null };
+  if (typeof bruto !== 'string') return { erro: 'Número de protocolo inválido' };
+  const t = bruto.trim().replace(/\s+/g, '-');
+  if (t === '') return { valor: null };
+  if (t.length > 60) return { erro: 'Número de protocolo muito longo (máximo 60 caracteres)' };
+  if (!/^[\p{L}\p{N}\-./]+$/u.test(t)) {
+    return { erro: 'Número de protocolo só pode ter letras, números, "-", "." e "/"' };
+  }
+  return { valor: t };
+}
+
+module.exports = { texto, lerTextos, dataIso, horaDoDia, inteiroPositivo, lerProtocolo };

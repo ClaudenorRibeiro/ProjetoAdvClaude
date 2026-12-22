@@ -240,6 +240,20 @@ export function mascaraCNJ(value) {
   return `${d.slice(0,7)}-${d.slice(7,9)}.${d.slice(9,13)}.${d.slice(13,14)}.${d.slice(14,16)}.${d.slice(16)}`;
 }
 
+// Número de Protocolo do processo: durante a digitação, já bloqueia caractere especial
+// (mantém letra, número, espaço, "-", "." e "/") e corta em 60 (limite da coluna do banco).
+// Espaço(s) em hífen só na saída do campo (normalizarProtocolo) — digitando, o espaço
+// continua espaço pra não atrapalhar quem ainda está escrevendo.
+export function filtrarCaracteresProtocolo(value) {
+  return String(value || '').replace(/[^\p{L}\p{N} \-./]/gu, '').slice(0, 60);
+}
+
+// Ao sair do campo: tira espaço das pontas e troca o(s) espaço(s) do meio por "-" — mesma
+// regra do servidor (utils/camposTexto.js, lerProtocolo).
+export function normalizarProtocolo(value) {
+  return String(value || '').trim().replace(/\s+/g, '-').slice(0, 60);
+}
+
 // Formata número de pasta: 42 → "0042"
 export function formatarNumeroPasta(numero) {
   if (!numero) return '—';
