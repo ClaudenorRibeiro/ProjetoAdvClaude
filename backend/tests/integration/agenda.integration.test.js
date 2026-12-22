@@ -213,6 +213,7 @@ test('Google Agenda: ao criar/editar/excluir um compromisso, o convite só é en
 
     // excluir um compromisso de quem tem Google ativo dispara o cancelamento
     const idParaExcluir = (await api().post('/api/agenda/compromissos').send(corpo({ titulo: 'Vai excluir', delegado_para: comGoogle.id }))).body.dados.id;
+    await new Promise(r => setTimeout(r, 200)); // espera o aviso da CRIAÇÃO (2º plano) terminar antes de zerar a lista
     chamadas.length = 0;
     await api().delete(`/api/agenda/compromissos/${idParaExcluir}`);
     await new Promise(r => setTimeout(r, 200));

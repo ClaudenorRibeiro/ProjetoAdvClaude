@@ -26,9 +26,7 @@ async function enviarCompromissoParaGoogle(donoId, compromissoId, d, cancelar = 
       'SELECT nome, google_agenda_ativo, google_agenda_email FROM usuarios WHERE id = ?', [donoId]
     );
     const dono = u[0];
-    console.log('[DIAGNÓSTICO TEMPORÁRIO google-agenda]', { donoId, compromissoId, cancelar, dono });
-    if (!dono || Number(dono.google_agenda_ativo) !== 1 || !dono.google_agenda_email) { console.log('[DIAGNÓSTICO TEMPORÁRIO google-agenda] RETORNOU SEM ENVIAR'); return; }
-    console.log('[DIAGNÓSTICO TEMPORÁRIO google-agenda] VAI CHAMAR agendaGoogle.enviarConviteEvento, typeof =', typeof agendaGoogle.enviarConviteEvento);
+    if (!dono || Number(dono.google_agenda_ativo) !== 1 || !dono.google_agenda_email) return;
     await agendaGoogle.enviarConviteEvento({
       tipo: 'compromisso', id: compromissoId, cancelar, sequence,
       resumo: d.titulo, descricao: d.descricao,

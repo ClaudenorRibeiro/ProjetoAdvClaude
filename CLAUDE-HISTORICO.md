@@ -1022,3 +1022,21 @@ rodando em dobro) estava ERRADA. Reabrindo a investigação:
   temporário (agora mais detalhado: mostra se CADA chamada retornou sem enviar ou foi enviar de
   verdade) e pedi pro usuário rodar só esse arquivo com `node --test` direto (não mais o script
   npm, pra eliminar de vez a hipótese do arquivo rodando em dobro).
+
+## 21. Google Agenda — causa real encontrada e corrigida (22/12/2026)
+
+Com o log de diagnóstico mais detalhado (mostrando se cada chamada enviou de verdade ou voltou
+sem enviar), ficou provado que o controlador estava 100% certo: no passo de EDITAR, só UMA
+chamada de verdade acontecia (a do dono antigo, com Google ativo) — exatamente como devia.
+
+O erro "2 em vez de 1" era no passo de EXCLUIR, não no de editar (eu tinha lido a linha errada
+do erro antes). O teste criava o compromisso "Vai excluir" (que dispara um aviso de criação em
+2º plano) e, sem esperar esse aviso terminar, já zerava a lista de chamadas antes de excluir —
+o aviso da criação (ainda em trânsito) caía junto com o da exclusão na mesma leitura, dando 2.
+Corrigido com um `await` de 200ms entre criar e zerar a lista, do mesmo jeito que já era feito
+nos outros passos do teste. Log temporário removido.
+
+**Conclusão da investigação:** as duas falhas da bateria eram só do próprio teste (uma de fuso
+horário no cálculo de data, outra de tempo de espera num aviso em 2º plano) — nenhum bug real no
+sistema. Pendente: rodar a bateria completa mais uma vez para confirmar 12/12, e os outros 11
+arquivos que usam o mesmo padrão de cálculo de data (seção 20) continuam sem revisão, por ora.
