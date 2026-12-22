@@ -1259,3 +1259,65 @@ ponto (`.`) e barra (`/`) além de letra, número e hífen (comuns em número de
   direto numa "." ou "/" já existente é removido — vira só "fiscal/2026". Testes novos
   cobrindo o caso; suíte de frontend 254/254 e bateria rápida do backend confirmadas de novo.
 
+## 32. Excluir nota com erro + Cancelamento oficial de NFS-e junto ao governo (22/12/2026)
+
+Usuário perguntou onde gerar a NF e, discutindo isso, levantou dois pontos: (1) uma parcela não
+podia ficar gerando nota à toa — já existia essa trava (recusa criar 2ª nota pra mesma
+parcela); faltava só um jeito de **excluir** uma nota que deu erro (nunca chegou a ser
+autorizada) pra tentar de novo do zero; (2) pra uma nota **já emitida**, não existe "excluir" —
+precisa de **cancelamento oficial** junto ao governo. Pedido explícito do usuário: fazer as
+duas.
+
+- **Exclusão (nota com erro)**: `DELETE /api/financeiro/notas-fiscais/:id` — só quando
+  `status = 'erro'` (nunca chegou a ser autorizada: zero risco fiscal). Nota `emitida` ou
+  `cancelada` nunca pode ser excluída (resposta 400 explicando o motivo).
+- **Cancelamento oficial (nota emitida)**: investigação feita na documentação oficial do
+  governo (os PDFs/planilhas que o usuário mandou nesta sessão — Anexo II SEFIN ADN
+  PEDREGEVT_EVT): existe um "evento" de NFS-e próprio pra isso ("Cancelamento de NFS-e",
+  código `1 01 1 01` → `101101`), enviado por `POST /nfse/{chaveAcesso}/eventos` (mesmo
+  Emissor Nacional que já usamos pra emitir), como um `<pedRegEvento>` assinado digitalmente
+  (igual à DPS), com motivo obrigatório (1=Erro na Emissão, 2=Serviço não Prestado, 9=Outros)
+  e texto explicando (15 a 255 caracteres). **O prazo pra cancelar não é fixo — cada
+  prefeitura define o próprio prazo**; se passar, o governo recusa e a nota continua emitida
+  (nada muda).
+  - `backend/src/services/nfseService.js`: `montarXmlEventoCancelamento()` (monta e assina o
+    XML do pedido) e `enviarEventoCancelamento()` (envia); `assinarXml()` ganhou um 5º
+    parâmetro (`elementoAncorado`, padrão `'infDPS'` — compatível com quem já chamava sem
+    ele) porque a assinatura do evento precisa ficar colada em `<infPedReg>`, não em
+    `<infDPS>` — **esse era um bug real que um teste novo pegou antes de ir pro usuário**
+    (o teste de assinatura do evento falhava com "xpath infDPS não encontrado" até eu
+    generalizar a função). Refatorado `postJsonMTLS()` compartilhado entre emitir e
+    cancelar (não duplica o `https.request`).
+  - `backend/src/controllers/notaFiscalController.js`: `cancelar()` — trava
+    `emitida → cancelamento_pendente` (evita clique duplo/duas pessoas ao mesmo tempo); se o
+    governo aceitar, grava `cancelada` + motivo/código/data/quem cancelou/XML de resposta; se
+    recusar, a nota **volta a `emitida`** (não fica "pendurada") e o erro aparece na hora,
+    sem fila de retentativa automática (é uma ação manual, de uma vez só, diferente da
+    emissão). `excluirComErro()` como descrito acima.
+  - **Banco**: novas colunas em `nota_fiscal` (`cod_motivo_cancelamento`,
+    `motivo_cancelamento`, `cancelado_em`, `cancelado_por`, `xml_evento_cancelamento`) — o
+    comentário da coluna `status` já antecipava `cancelamento_pendente`/`cancelada` desde a
+    criação da tabela (10/12/2026), só faltavam essas colunas. Script
+    `sql_nota_fiscal_cancelamento_para_heidi.sql` pro usuário rodar no HeidiSQL (idempotente,
+    IMPORTANTE — não apagar), `estrutura_banco.sql` e `SCRIPTS-IMPORTANTES.txt` atualizados.
+  - **Frontend** (`frontend/src/pages/Financeiro/NotasFiscais.js`): "Cancelar nota fiscal"
+    (só pra `emitida`, abre modal com o motivo + texto) e "Excluir" (só pra `erro`, com
+    confirmação); "Baixar XML/PDF" passam a valer também pra nota `cancelada` (o documento
+    fiscal existiu de verdade, só mudou de status). Badges novos para os dois status.
+  - **Testes**: unitários do XML/assinatura do evento (achou o bug do `elementoAncorado`
+    acima); integração cobrindo exclusão (recusa pra emitida, 404, apaga de verdade),
+    cancelamento (validação do motivo, aceite do governo grava tudo certo, recusa devolve
+    pra emitida e grava o erro, não cancela duas vezes, 404) e download de XML de nota
+    cancelada; frontend (RTL) cobrindo os dois botões novos na tela.
+- ⚠️ **Igual à DPS no início**: o MECANISMO está pronto e testado (assinatura, compactação,
+  envio, gravação), mas o **conteúdo exato aceito pelo governo pro evento de cancelamento
+  nunca foi confirmado contra uma chamada real** (não há certificado nem acesso de rede aqui
+  pra testar) — isso só o usuário consegue, testando em Homologação com o certificado de
+  verdade, do mesmo jeito que a emissão da DPS precisou de várias rodadas reais até acertar.
+  Esperado: o primeiro cancelamento de teste pode vir com um erro específico do governo
+  (gravado por inteiro em `mensagem_erro`, igual já acontece hoje) — é só mandar pra mim que
+  eu ajusto, igual fizemos com a DPS.
+- Verificado: `node --check`, bateria rápida do backend 187/187 (10 testes novos: 3 de
+  XML/assinatura do evento + 7 de exclusão/cancelamento/download), `check-nomes-indefinidos`
+  limpo, build de produção limpo, suíte de frontend completa 256/256.
+

@@ -266,3 +266,123 @@ test('baixar XML / tentar novamente: 404 para id inexistente', async () => {
   const r2 = await api().post('/api/financeiro/notas-fiscais/999999/tentar-novamente');
   assert.equal(r2.status, 404);
 });
+
+test('excluir: só quando a nota está com erro (nunca chegou a ser autorizada); emitida e inexistente são recusadas', async () => {
+  const nfseService = require('../../src/services/nfseService');
+  const original = nfseService.enviarNfse;
+  try {
+    nfseService.enviarNfse = async () => ({ statusCode: 400, corpo: { mensagem: 'forçando erro para o teste' } });
+    const { parcelaId } = await novoAcordoPago({ valor: 120 });
+    const r = await api().post('/api/financeiro/notas-fiscais').send({
+      origemTipo: 'parcela', origemId: parcelaId, valor: 36, descricao: 'Nota que vai dar erro',
+      tomadorTipo: 'fisica', tomadorPessoaId: F.clienteId,
+    });
+    assert.equal(r.body.dados.status, 'erro', JSON.stringify(r.body));
+    const notaErroId = (await um('SELECT id FROM nota_fiscal WHERE origem_tipo = ? AND origem_id = ?', ['parcela', parcelaId])).id;
+
+    // emitida (mockada) não pode ser excluída
+    nfseService.enviarNfse = async () => ({
+      statusCode: 200,
+      corpo: { chaveAcesso: 'CHAVE-EXCLUIR-TESTE', nfseXmlGZipB64: nfseService.compactarBase64('<NFSe><infNFSe><nNFSe>000888</nNFSe></infNFSe></NFSe>') },
+    });
+    const { parcelaId: p2 } = await novoAcordoPago({ valor: 120 });
+    await api().post('/api/financeiro/notas-fiscais').send({
+      origemTipo: 'parcela', origemId: p2, valor: 36, descricao: 'Nota emitida',
+      tomadorTipo: 'fisica', tomadorPessoaId: F.clienteId,
+    });
+    const notaEmitidaId = (await um('SELECT id FROM nota_fiscal WHERE origem_tipo = ? AND origem_id = ?', ['parcela', p2])).id;
+
+    const recusaEmitida = await api().delete(`/api/financeiro/notas-fiscais/${notaEmitidaId}`);
+    assert.equal(recusaEmitida.status, 400);
+    assert.match(recusaEmitida.body.mensagem, /cancelada, não excluída/i);
+    assert.ok(await um('SELECT id FROM nota_fiscal WHERE id = ?', [notaEmitidaId]), 'a nota emitida não podia ter sido apagada');
+
+    assert.equal((await api().delete('/api/financeiro/notas-fiscais/999999')).status, 404);
+
+    const ok = await api().delete(`/api/financeiro/notas-fiscais/${notaErroId}`);
+    assert.equal(ok.status, 200, JSON.stringify(ok.body));
+    assert.equal(await um('SELECT id FROM nota_fiscal WHERE id = ?', [notaErroId]), undefined, 'a nota com erro deveria ter sumido');
+  } finally {
+    nfseService.enviarNfse = original;
+  }
+});
+
+test('cancelar: pede o motivo (domínio e tamanho do texto), registra o cancelamento oficial quando o governo aceita, e devolve a nota a "emitida" quando o governo recusa', async () => {
+  const nfseService = require('../../src/services/nfseService');
+  const originalEnviarNfse = nfseService.enviarNfse;
+  const originalEnviarEvento = nfseService.enviarEventoCancelamento;
+  try {
+    nfseService.enviarNfse = async () => ({
+      statusCode: 200,
+      corpo: { chaveAcesso: 'CHAVE-CANCELAR-TESTE', nfseXmlGZipB64: nfseService.compactarBase64('<NFSe><infNFSe><nNFSe>000999</nNFSe></infNFSe></NFSe>') },
+    });
+    const { parcelaId } = await novoAcordoPago({ valor: 400 });
+    await api().post('/api/financeiro/notas-fiscais').send({
+      origemTipo: 'parcela', origemId: parcelaId, valor: 120, descricao: 'Nota a cancelar',
+      tomadorTipo: 'fisica', tomadorPessoaId: F.clienteId,
+    });
+    const notaId = (await um('SELECT id FROM nota_fiscal WHERE origem_tipo = ? AND origem_id = ?', ['parcela', parcelaId])).id;
+
+    // validações: motivo inválido, texto curto/longo demais — nada muda
+    assert.equal((await api().post(`/api/financeiro/notas-fiscais/${notaId}/cancelar`).send({ codMotivo: 3, motivo: 'Motivo com mais de quinze caracteres' })).status, 400);
+    assert.equal((await api().post(`/api/financeiro/notas-fiscais/${notaId}/cancelar`).send({ codMotivo: 1, motivo: 'curto' })).status, 400);
+    assert.equal((await api().post(`/api/financeiro/notas-fiscais/${notaId}/cancelar`).send({ codMotivo: 1, motivo: 'X'.repeat(256) })).status, 400);
+    assert.equal((await um('SELECT status FROM nota_fiscal WHERE id = ?', [notaId])).status, 'emitida');
+
+    // governo recusa o cancelamento: a nota volta a 'emitida' e grava o erro — nada fica "pendurado"
+    nfseService.enviarEventoCancelamento = async () => ({ statusCode: 422, corpo: { mensagem: 'prazo de cancelamento expirado' } });
+    const recusado = await api().post(`/api/financeiro/notas-fiscais/${notaId}/cancelar`).send({ codMotivo: 1, motivo: 'Erro no valor lançado na nota fiscal' });
+    assert.equal(recusado.status, 400, JSON.stringify(recusado.body));
+    assert.match(recusado.body.mensagem, /prazo de cancelamento expirado/i);
+    const depoisDaRecusa = await um('SELECT status, mensagem_erro FROM nota_fiscal WHERE id = ?', [notaId]);
+    assert.equal(depoisDaRecusa.status, 'emitida');
+    assert.match(depoisDaRecusa.mensagem_erro, /prazo de cancelamento expirado/i);
+
+    // governo aceita: vira 'cancelada' e grava motivo/data/quem cancelou/XML de resposta
+    nfseService.enviarEventoCancelamento = async () => ({ statusCode: 200, corpo: { status: 'aceito' } });
+    const aceito = await api().post(`/api/financeiro/notas-fiscais/${notaId}/cancelar`).send({ codMotivo: 2, motivo: 'Serviço combinado não foi prestado ao cliente' });
+    assert.equal(aceito.status, 200, JSON.stringify(aceito.body));
+    assert.equal(aceito.body.dados.status, 'cancelada');
+    const linha = await um('SELECT status, cod_motivo_cancelamento, motivo_cancelamento, cancelado_em, cancelado_por, xml_evento_cancelamento FROM nota_fiscal WHERE id = ?', [notaId]);
+    assert.equal(linha.status, 'cancelada');
+    assert.equal(linha.cod_motivo_cancelamento, 2);
+    assert.equal(linha.motivo_cancelamento, 'Serviço combinado não foi prestado ao cliente');
+    assert.ok(linha.cancelado_em);
+    assert.equal(linha.cancelado_por, 1);
+    assert.match(linha.xml_evento_cancelamento, /aceito/);
+
+    // já cancelada: não pode cancelar de novo; id inexistente = 404
+    assert.equal((await api().post(`/api/financeiro/notas-fiscais/${notaId}/cancelar`).send({ codMotivo: 1, motivo: 'Tentando cancelar de novo' })).status, 400);
+    assert.equal((await api().post('/api/financeiro/notas-fiscais/999999/cancelar').send({ codMotivo: 1, motivo: 'Qualquer coisa aqui' })).status, 404);
+  } finally {
+    nfseService.enviarNfse = originalEnviarNfse;
+    nfseService.enviarEventoCancelamento = originalEnviarEvento;
+  }
+});
+
+test('baixar XML/PDF de uma nota CANCELADA continuam funcionando (o documento fiscal existiu de verdade)', async () => {
+  const nfseService = require('../../src/services/nfseService');
+  const originalEnviarNfse = nfseService.enviarNfse;
+  const originalEnviarEvento = nfseService.enviarEventoCancelamento;
+  try {
+    nfseService.enviarNfse = async () => ({
+      statusCode: 200,
+      corpo: { chaveAcesso: 'CHAVE-BAIXAR-CANCELADA', nfseXmlGZipB64: nfseService.compactarBase64('<NFSe><infNFSe><nNFSe>001000</nNFSe></infNFSe></NFSe>') },
+    });
+    const { parcelaId } = await novoAcordoPago({ valor: 300 });
+    await api().post('/api/financeiro/notas-fiscais').send({
+      origemTipo: 'parcela', origemId: parcelaId, valor: 90, descricao: 'Nota pra cancelar e baixar depois',
+      tomadorTipo: 'fisica', tomadorPessoaId: F.clienteId,
+    });
+    const notaId = (await um('SELECT id FROM nota_fiscal WHERE origem_tipo = ? AND origem_id = ?', ['parcela', parcelaId])).id;
+
+    nfseService.enviarEventoCancelamento = async () => ({ statusCode: 200, corpo: { status: 'aceito' } });
+    await api().post(`/api/financeiro/notas-fiscais/${notaId}/cancelar`).send({ codMotivo: 1, motivo: 'Erro na emissão, valor lançado errado' });
+
+    const xml = await api().get(`/api/financeiro/notas-fiscais/${notaId}/xml`);
+    assert.equal(xml.status, 200, JSON.stringify(xml.text || xml.body));
+  } finally {
+    nfseService.enviarNfse = originalEnviarNfse;
+    nfseService.enviarEventoCancelamento = originalEnviarEvento;
+  }
+});

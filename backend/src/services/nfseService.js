@@ -262,6 +262,60 @@ function montarXmlDps(dados) {
   return { xml, idInfDps };
 }
 
+// ------------------------------------------------------------
+// CANCELAMENTO DE NFS-e — "evento" oficial (22/12/2026), montado a partir da
+// planilha do governo (gov.br/nfse > Documentação Técnica > Anexo II -
+// Leiautes e RN de Eventos SNNFSe, aba "LEIAUTE EVENTO_PED.REG.EVENTO"):
+// - O que se ENVIA é só o `pedRegEvento` (pedido), assinado — igual à DPS: a
+//   gente manda o PEDIDO, o governo é quem gera o documento "evento" oficial
+//   de resposta (por isso a tag raiz aqui é <pedRegEvento>, não <evento>).
+// - Código do evento "Cancelamento de NFS-e" = "1 01 1 01" → concatenado
+//   "101101" (confirmado na planilha).
+// - `Id` do pedido = "PRE" + chave de acesso (50) + código do evento (6) = 59
+//   caracteres (confirmado: a planilha descreve exatamente essa fórmula).
+// - `cMotivo`: domínio oficial 1=Erro na Emissão, 2=Serviço não Prestado,
+//   9=Outros. `xMotivo`: texto livre, 15 a 255 caracteres, obrigatório.
+// ⚠️ DIFERENTE da DPS (que já foi confirmada com uma emissão REAL em
+// Homologação): este fluxo de cancelamento AINDA NÃO FOI TESTADO contra o
+// governo de verdade (não há como testar sem o certificado real do usuário).
+// A versão do leiaute (`versao="1.00"`) e o nome exato do campo JSON do
+// corpo da chamada (`enviarEventoCancelamento` abaixo) seguem o MESMO padrão
+// já confirmado da DPS (`dpsXmlGZipB64` → aqui, por analogia,
+// `pedidoRegistroEventoXmlGZipB64`) — mas isso não está confirmado contra uma
+// chamada real. Esperado: assim como a DPS, pode precisar de 1+ ajustes reais
+// depois do primeiro teste em Homologação (o governo sempre diz exatamente o
+// que rejeitou — ver `mensagem_erro`/`xml_evento_cancelamento` da nota).
+// ------------------------------------------------------------
+const CODIGO_EVENTO_CANCELAMENTO = '101101'; // "Cancelamento de NFS-e" — tabela oficial de eventos
+
+function montarXmlEventoCancelamento({ ambiente, chaveAcesso, cnpj, codMotivo, motivo }) {
+  const agora = new Date();
+  const comMargem = new Date(agora.getTime() - 2 * 60 * 60 * 1000); // mesma margem de segurança da DPS
+  const dhEvento = formatarDataHoraLocalSp(comMargem);
+  const cnpjSoDigitos = String(cnpj || '').replace(/\D/g, '').padStart(14, '0');
+  const idPedReg = `PRE${chaveAcesso}${CODIGO_EVENTO_CANCELAMENTO}`;
+  const motivoEsc = escaparXml(String(motivo || ''));
+
+  const xml =
+`<?xml version="1.0" encoding="UTF-8"?>` +
+`<pedRegEvento xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.00">` +
+`<infPedReg Id="${idPedReg}">` +
+  `<tpAmb>${ambiente === 'producao' ? '1' : '2'}</tpAmb>` +
+  `<verAplic>1.0.0</verAplic>` +
+  `<dhEvento>${dhEvento}</dhEvento>` +
+  `<CNPJAutor>${cnpjSoDigitos}</CNPJAutor>` +
+  `<chNFSe>${chaveAcesso}</chNFSe>` +
+  `<e101101>` +
+    `<xDesc>Cancelamento de NFS-e</xDesc>` +
+    `<cMotivo>${codMotivo}</cMotivo>` +
+    `<xMotivo>${motivoEsc}</xMotivo>` +
+  `</e101101>` +
+`</infPedReg>` +
+`</pedRegEvento>`;
+
+  return { xml, idPedReg };
+}
+
 function escaparXml(texto) {
   return String(texto)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -297,7 +351,10 @@ function formatarDataLocalSp(data) {
 // de infDPS) — detalhe confirmado como necessário pelo relatório de
 // referência desta integração (erro comum ao seguir só a planilha oficial).
 // ------------------------------------------------------------
-function assinarXml(xml, certPem, keyPem, idInfDps) {
+// `elementoAncorado` (nome da tag local, sem prefixo) é onde a <Signature> entra LOGO
+// DEPOIS, como irmã — 'infDPS' para a DPS (padrão, compatível com quem já chama sem
+// esse parâmetro) e 'infPedReg' para o pedido de registro de evento (cancelamento).
+function assinarXml(xml, certPem, keyPem, idAssinado, elementoAncorado = 'infDPS') {
   const sig = new SignedXml({
     privateKey: keyPem,
     publicCert: certPem,
@@ -305,7 +362,7 @@ function assinarXml(xml, certPem, keyPem, idInfDps) {
     signatureAlgorithm: 'http://www.w3.org/2001/04/xmldsig-more#rsa-sha256',
   });
   sig.addReference({
-    xpath: `//*[@Id='${idInfDps}']`,
+    xpath: `//*[@Id='${idAssinado}']`,
     transforms: [
       'http://www.w3.org/2000/09/xmldsig#enveloped-signature',
       'http://www.w3.org/TR/2001/REC-xml-c14n-20010315',
@@ -313,7 +370,7 @@ function assinarXml(xml, certPem, keyPem, idInfDps) {
     digestAlgorithm: 'http://www.w3.org/2001/04/xmlenc#sha256',
   });
   sig.computeSignature(xml, {
-    location: { reference: "//*[local-name(.)='infDPS']", action: 'after' },
+    location: { reference: `//*[local-name(.)='${elementoAncorado}']`, action: 'after' },
   });
   return sig.getSignedXml();
 }
@@ -342,18 +399,16 @@ function extrairNumeroNfse(xmlNfse) {
 }
 
 // ------------------------------------------------------------
-// Envia a DPS já assinada/compactada para o Emissor Nacional, autenticando
-// com o certificado (mTLS). `ambiente` escolhe a URL base (Homologação por
-// padrão — nunca é possível emitir em Produção sem o admin ter trocado
-// explicitamente em Configurações).
+// POST com corpo JSON autenticado por certificado (mTLS) — usado tanto para
+// emitir a DPS quanto para registrar o evento de cancelamento (mesmo
+// protocolo do Emissor Nacional, só muda a URL e o corpo).
 // ------------------------------------------------------------
-async function enviarNfse({ ambiente, certPem, keyPem, dpsXmlGZipB64 }) {
-  const base = ambiente === 'producao' ? BASE_PRODUCAO : BASE_HOMOLOGACAO;
-  const corpo = JSON.stringify({ dpsXmlGZipB64 });
+async function postJsonMTLS(url, certPem, keyPem, corpoObjeto, mensagemTimeout) {
+  const corpo = JSON.stringify(corpoObjeto);
 
   return new Promise((resolve, reject) => {
     const req = https.request(
-      `${base}/nfse`,
+      url,
       {
         method: 'POST',
         cert: certPem,
@@ -371,11 +426,35 @@ async function enviarNfse({ ambiente, certPem, keyPem, dpsXmlGZipB64 }) {
         });
       }
     );
-    req.on('timeout', () => { req.destroy(new Error('Tempo esgotado ao falar com o Emissor Nacional (NFS-e).')); });
+    req.on('timeout', () => { req.destroy(new Error(mensagemTimeout)); });
     req.on('error', reject);
     req.write(corpo);
     req.end();
   });
+}
+
+// ------------------------------------------------------------
+// Envia a DPS já assinada/compactada para o Emissor Nacional, autenticando
+// com o certificado (mTLS). `ambiente` escolhe a URL base (Homologação por
+// padrão — nunca é possível emitir em Produção sem o admin ter trocado
+// explicitamente em Configurações).
+// ------------------------------------------------------------
+async function enviarNfse({ ambiente, certPem, keyPem, dpsXmlGZipB64 }) {
+  const base = ambiente === 'producao' ? BASE_PRODUCAO : BASE_HOMOLOGACAO;
+  return postJsonMTLS(`${base}/nfse`, certPem, keyPem, { dpsXmlGZipB64 },
+    'Tempo esgotado ao falar com o Emissor Nacional (NFS-e).');
+}
+
+// Envia o pedido de registro de evento (cancelamento) já assinado/compactado,
+// vinculado à NFS-e pela chave de acesso — confirmado no manual oficial:
+// POST /nfse/{chaveAcesso}/eventos. Nome do campo do corpo
+// (`pedidoRegistroEventoXmlGZipB64`) por ANALOGIA ao da DPS (`dpsXmlGZipB64`)
+// — ver aviso de incerteza no topo de `montarXmlEventoCancelamento`.
+async function enviarEventoCancelamento({ ambiente, certPem, keyPem, chaveAcesso, pedidoRegistroEventoXmlGZipB64 }) {
+  const base = ambiente === 'producao' ? BASE_PRODUCAO : BASE_HOMOLOGACAO;
+  return postJsonMTLS(`${base}/nfse/${encodeURIComponent(chaveAcesso)}/eventos`, certPem, keyPem,
+    { pedidoRegistroEventoXmlGZipB64 },
+    'Tempo esgotado ao falar com o Emissor Nacional (NFS-e) para o cancelamento.');
 }
 
 // Baixa o PDF (DANFSe) já pronto de uma nota já emitida, via ADN do governo
@@ -429,11 +508,13 @@ function classificarErro(erro) {
 module.exports = {
   extrairCertificado,
   montarXmlDps,
+  montarXmlEventoCancelamento,
   assinarXml,
   compactarBase64,
   descompactarBase64,
   extrairNumeroNfse,
   enviarNfse,
+  enviarEventoCancelamento,
   baixarDanfse,
   urlDanfse,
   classificarErro,

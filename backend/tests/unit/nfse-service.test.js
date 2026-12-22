@@ -249,3 +249,43 @@ test('formatarDataHoraLocalSp: converte certo (UTC - 3h), não importa o fuso da
   const dh = nfseService.formatarDataHoraLocalSp(instanteUtc);
   assert.equal(dh, '2026-06-15T09:00:00-03:00');
 });
+
+test('montarXmlEventoCancelamento: Id = "PRE" + chave de acesso + código do evento (101101 = "Cancelamento de NFS-e"); motivo e código entram certos', () => {
+  const { xml, idPedReg } = nfseService.montarXmlEventoCancelamento({
+    ambiente: 'homologacao', chaveAcesso: 'CHAVE-TESTE-ABC123', cnpj: '26.307.127/0001-41',
+    codMotivo: 1, motivo: 'Erro no valor lançado na nota',
+  });
+  assert.equal(idPedReg, 'PRECHAVE-TESTE-ABC123101101'); // "PRE" + chave de acesso + "101101" (código do evento)
+  assert.match(xml, /<pedRegEvento xmlns="http:\/\/www\.sped\.fazenda\.gov\.br\/nfse" versao="1\.00">/);
+  assert.match(xml, new RegExp(`<infPedReg Id="PRECHAVE-TESTE-ABC123101101">`));
+  assert.match(xml, /<tpAmb>2<\/tpAmb>/); // homologação
+  assert.match(xml, /<CNPJAutor>26307127000141<\/CNPJAutor>/); // só dígitos, sem pontuação
+  assert.match(xml, /<chNFSe>CHAVE-TESTE-ABC123<\/chNFSe>/);
+  assert.match(xml, /<cMotivo>1<\/cMotivo>/);
+  assert.match(xml, /<xMotivo>Erro no valor lançado na nota<\/xMotivo>/);
+});
+
+test('montarXmlEventoCancelamento: ambiente de produção vira tpAmb=1; texto do motivo é escapado (nunca quebra o XML)', () => {
+  const { xml } = nfseService.montarXmlEventoCancelamento({
+    ambiente: 'producao', chaveAcesso: 'CHAVE1', cnpj: '26307127000141', codMotivo: 9,
+    motivo: 'Motivo com <tag> & "aspas" & \'apóstrofo\'',
+  });
+  assert.match(xml, /<tpAmb>1<\/tpAmb>/);
+  assert.match(xml, /<xMotivo>Motivo com &lt;tag&gt; &amp; &quot;aspas&quot; &amp; &apos;apóstrofo&apos;<\/xMotivo>/);
+});
+
+test('montarXmlEventoCancelamento + assinarXml: a assinatura do evento de cancelamento é válida (mesma mecânica já confirmada na DPS)', () => {
+  const { certPem, keyPem } = gerarCertificadoTeste();
+  const { xml, idPedReg } = nfseService.montarXmlEventoCancelamento({
+    ambiente: 'homologacao', chaveAcesso: 'CHAVEXYZ', cnpj: '26307127000141', codMotivo: 2,
+    motivo: 'Serviço combinado não foi prestado ao cliente',
+  });
+  const assinado = nfseService.assinarXml(xml, certPem, keyPem, idPedReg, 'infPedReg');
+  assert.match(assinado, /<\/infPedReg>\s*<Signature/);
+
+  const doc = new DOMParser().parseFromString(assinado, 'text/xml');
+  const sigNode = xpath.select("//*[local-name(.)='Signature']", doc)[0];
+  const verificador = new SignedXml({ publicCert: certPem });
+  verificador.loadSignature(sigNode);
+  assert.equal(verificador.checkSignature(assinado), true);
+});

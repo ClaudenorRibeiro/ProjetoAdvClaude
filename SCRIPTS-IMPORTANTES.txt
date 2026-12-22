@@ -45,6 +45,9 @@ PARA RODAR NO HEIDISQL (banco)
                                                             configuracao fiscal (CNPJ, certificado, aliquota, etc.) usa a tabela configuracoes_integracoes que ja existe
                                                             (modulo 'nfse') - sem tabela nova pra isso. Feature nasce DESLIGADA ate alguem ativar em Configuracoes. Nao
                                                             depende de versao numerada; pode rodar em qualquer banco com a tabela acordo_parcela. Repetivel. Termina com PRONTO.
+  sql_nota_fiscal_cancelamento_para_heidi.sql    IMPORTANTE  Cancelamento de Nota Fiscal (22/12/2026): acrescenta em nota_fiscal as colunas do cancelamento oficial
+                                                            (motivo, texto, quando/quem cancelou, XML de resposta do governo). Roda DEPOIS de sql_nota_fiscal_para_heidi.sql.
+                                                            Nao mexe em nota existente. Repetivel. Termina com PRONTO.
   sql_vigilancias_para_heidi.sql                IMPORTANTE  Vigilancia do processo (05/11/2026): cria as tabelas vigilancia_tipo, vigilancia e vigilancia_usuario (lembrete sem data
                                                             que fica de olho num processo, ex.: Recurso adesivo) e ja grava o tipo "Recurso adesivo". Nao depende de versao numerada;
                                                             pode rodar em qualquer banco do sistema. Repetivel; recusa banco sem tblproc/usuarios/logs_auditoria. Termina com PRONTO.

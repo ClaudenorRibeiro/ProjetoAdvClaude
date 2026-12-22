@@ -407,6 +407,8 @@ export const financeiroAPI = {
   nfseBaixarXml:      (id) => api.get(`/financeiro/notas-fiscais/${id}/xml`, { responseType: 'blob' }),
   nfseBaixarPdf:      (id) => api.get(`/financeiro/notas-fiscais/${id}/pdf`, { responseType: 'blob' }),
   nfseExportarExcel:  (params) => api.get('/financeiro/notas-fiscais/exportar', { params, responseType: 'blob' }),
+  nfseCancelar:       (id, dados) => api.post(`/financeiro/notas-fiscais/${id}/cancelar`, dados),
+  nfseExcluir:        (id) => api.delete(`/financeiro/notas-fiscais/${id}`),
 };
 
 // ============================================================

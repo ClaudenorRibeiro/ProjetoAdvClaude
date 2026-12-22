@@ -22,6 +22,11 @@ const { descriptografar } = require('../utils/criptografiaSegredo');
 const { comIdNumerico } = require('../utils/rotasSeguras');
 
 const LIMITE_DESCRICAO = 500;
+// Cancelamento oficial de NFS-e (evento "Cancelamento de NFS-e"): domínio oficial do motivo e
+// tamanho do texto explicativo — ver nfseService.js (montarXmlEventoCancelamento).
+const CODIGOS_MOTIVO_CANCELAMENTO = [1, 2, 9];
+const LIMITE_MOTIVO_CANCELAMENTO_MIN = 15;
+const LIMITE_MOTIVO_CANCELAMENTO_MAX = 255;
 const tabelaPessoa     = (tipo) => tipo === 'juridica' ? 'pessoas_juridicas' : 'pessoas_fisicas';
 const campoNomePessoa  = (tipo) => tipo === 'juridica' ? 'razao_social'     : 'nome';
 
@@ -296,6 +301,112 @@ async function tentarNovamente(req, res) {
   }
 }
 
+// DELETE /api/financeiro/notas-fiscais/:id — só quando a nota ficou com status "erro" (nunca
+// chegou a ser autorizada pelo governo: não existe risco fiscal em apagá-la). Uma nota já
+// EMITIDA nunca é excluída — precisa ser cancelada junto ao governo (ver `cancelar` abaixo).
+async function excluirComErro(req, res) {
+  try {
+    const { id } = req.params;
+    const [rows] = await pool.execute('SELECT status FROM nota_fiscal WHERE id = ?', [id]);
+    if (!rows.length) return naoEncontrado(res, 'Nota não encontrada.');
+    if (rows[0].status !== 'erro') {
+      return erro(res, 'Só é possível excluir uma nota com erro (nunca chegou a ser emitida). Uma nota já emitida precisa ser cancelada, não excluída.');
+    }
+    await pool.execute('DELETE FROM nota_fiscal WHERE id = ?', [id]);
+    await auditoria.registrar(req.usuario.id, 'nota_fiscal', 'excluir', parseInt(id, 10), { status: 'erro' }, null);
+    return sucesso(res, null, 'Nota excluída.');
+  } catch (err) {
+    return erroInterno(res, err);
+  }
+}
+
+// POST /api/financeiro/notas-fiscais/:id/cancelar — pede o CANCELAMENTO OFICIAL de uma nota já
+// emitida, junto ao governo (evento "Cancelamento de NFS-e"). Diferente de "Tentar novamente"
+// (que é sobre uma nota que nunca chegou a ser aceita): aqui a nota JÁ FOI autorizada, então o
+// cancelamento também precisa ser autorizado pelo governo — se o prazo de cancelamento do
+// município já passou, o governo recusa e a nota continua emitida (nada muda por aqui).
+// ⚠️ Ver aviso em nfseService.js: este fluxo ainda não foi confirmado contra o governo de
+// verdade (diferente da emissão, já confirmada com uma nota real em Homologação).
+async function cancelar(req, res) {
+  try {
+    const { id } = req.params;
+    const { codMotivo, motivo } = req.body || {};
+    const codigo = parseInt(codMotivo, 10);
+    if (!CODIGOS_MOTIVO_CANCELAMENTO.includes(codigo)) {
+      return erro(res, 'Escolha um motivo válido para o cancelamento.');
+    }
+    const motivoTexto = String(motivo || '').trim();
+    if (motivoTexto.length < LIMITE_MOTIVO_CANCELAMENTO_MIN || motivoTexto.length > LIMITE_MOTIVO_CANCELAMENTO_MAX) {
+      return erro(res, `Descreva o motivo com ${LIMITE_MOTIVO_CANCELAMENTO_MIN} a ${LIMITE_MOTIVO_CANCELAMENTO_MAX} caracteres.`);
+    }
+
+    // Trava: só sai de 'emitida' pra 'cancelamento_pendente' uma vez (evita duas pessoas
+    // pedindo cancelamento ao mesmo tempo, ou clicar duas vezes).
+    const [trava] = await pool.execute(
+      `UPDATE nota_fiscal SET status = 'cancelamento_pendente', atualizado_em = NOW() WHERE id = ? AND status = 'emitida'`,
+      [id]
+    );
+    if (!trava.affectedRows) {
+      const [existe] = await pool.execute('SELECT id FROM nota_fiscal WHERE id = ?', [id]);
+      if (!existe.length) return naoEncontrado(res, 'Nota não encontrada.');
+      return erro(res, 'Só é possível cancelar uma nota que já foi emitida.');
+    }
+
+    const [rows] = await pool.execute('SELECT * FROM nota_fiscal WHERE id = ?', [id]);
+    const nota = rows[0];
+
+    try {
+      const cfg = await carregarConfiguracaoNfse();
+      if (!cfg.ativo) throw new Error('Nota Fiscal desativada para este escritório.');
+      const certificado = certificadoDecifrado(cfg);
+      if (!certificado) throw new Error('Certificado digital não configurado.');
+      const { certPem, keyPem } = nfseService.extrairCertificado(Buffer.from(certificado.base64, 'base64'), certificado.senha);
+
+      const { xml, idPedReg } = nfseService.montarXmlEventoCancelamento({
+        ambiente: nota.ambiente,
+        chaveAcesso: nota.chave_acesso,
+        cnpj: cfg.cnpj,
+        codMotivo: codigo,
+        motivo: motivoTexto,
+      });
+      const assinado = nfseService.assinarXml(xml, certPem, keyPem, idPedReg, 'infPedReg');
+      const pedidoRegistroEventoXmlGZipB64 = nfseService.compactarBase64(assinado);
+
+      const resposta = await nfseService.enviarEventoCancelamento({
+        ambiente: nota.ambiente, certPem, keyPem, chaveAcesso: nota.chave_acesso, pedidoRegistroEventoXmlGZipB64,
+      });
+
+      if (resposta.statusCode >= 200 && resposta.statusCode < 300) {
+        const corpo = resposta.corpo || {};
+        const xmlResposta = typeof corpo === 'string' ? corpo : JSON.stringify(corpo);
+        await pool.execute(
+          `UPDATE nota_fiscal
+              SET status='cancelada', cod_motivo_cancelamento=?, motivo_cancelamento=?,
+                  cancelado_em=NOW(), cancelado_por=?, xml_evento_cancelamento=?, mensagem_erro=NULL, atualizado_em=NOW()
+            WHERE id=?`,
+          [codigo, motivoTexto, req.usuario.id, xmlResposta, id]
+        );
+        await auditoria.registrar(req.usuario.id, 'nota_fiscal', 'cancelar', parseInt(id, 10), { status: 'emitida' }, { status: 'cancelada', motivo: motivoTexto });
+        return sucesso(res, { id: parseInt(id, 10), status: 'cancelada' }, 'Nota fiscal cancelada junto ao governo.');
+      }
+
+      const corpoTexto = typeof resposta.corpo === 'string' ? resposta.corpo : JSON.stringify(resposta.corpo);
+      throw new Error(`O governo recusou o cancelamento (HTTP ${resposta.statusCode}): ${corpoTexto}`);
+    } catch (errCancelamento) {
+      // Cancelamento não é automático nem tem fila de retentativa (ação manual, de uma vez só):
+      // se o governo recusar, a nota VOLTA a 'emitida' (continua valendo) e o erro é devolvido
+      // na hora para quem pediu — não fica "pendente" pendurado.
+      await pool.execute(
+        `UPDATE nota_fiscal SET status='emitida', mensagem_erro=?, atualizado_em=NOW() WHERE id=?`,
+        [String(errCancelamento.message || 'Erro desconhecido ao cancelar.'), id]
+      );
+      return erro(res, errCancelamento.message || 'Erro ao cancelar a nota fiscal.');
+    }
+  } catch (err) {
+    return erroInterno(res, err);
+  }
+}
+
 // GET /api/financeiro/notas-fiscais?de=&ate=&status=
 async function listar(req, res) {
   try {
@@ -329,7 +440,7 @@ async function baixarXml(req, res) {
     const { id } = req.params;
     const [rows] = await pool.execute('SELECT xml_nfse, numero_nfse, status FROM nota_fiscal WHERE id = ?', [id]);
     if (!rows.length) return naoEncontrado(res, 'Nota não encontrada.');
-    if (rows[0].status !== 'emitida' || !rows[0].xml_nfse) {
+    if (!['emitida', 'cancelada'].includes(rows[0].status) || !rows[0].xml_nfse) {
       return erro(res, 'Esta nota ainda não foi emitida — não há XML para baixar.');
     }
     res.setHeader('Content-Type', 'application/xml; charset=utf-8');
@@ -348,7 +459,7 @@ async function baixarPdf(req, res) {
     const { id } = req.params;
     const [rows] = await pool.execute('SELECT numero_nfse, chave_acesso, ambiente, status FROM nota_fiscal WHERE id = ?', [id]);
     if (!rows.length) return naoEncontrado(res, 'Nota não encontrada.');
-    if (rows[0].status !== 'emitida' || !rows[0].chave_acesso) {
+    if (!['emitida', 'cancelada'].includes(rows[0].status) || !rows[0].chave_acesso) {
       return erro(res, 'Esta nota ainda não foi emitida — não há PDF para baixar.');
     }
 
@@ -423,5 +534,7 @@ module.exports = {
   tentarNovamente: comIdNumerico(tentarNovamente, 'Nota fiscal não encontrada'),
   baixarXml: comIdNumerico(baixarXml, 'Nota fiscal não encontrada'),
   baixarPdf: comIdNumerico(baixarPdf, 'Nota fiscal não encontrada'),
+  cancelar: comIdNumerico(cancelar, 'Nota fiscal não encontrada'),
+  excluirComErro: comIdNumerico(excluirComErro, 'Nota fiscal não encontrada'),
   carregarConfiguracaoNfse, certificadoDecifrado,
 };
