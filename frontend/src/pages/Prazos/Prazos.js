@@ -248,6 +248,10 @@ export default function Prazos() {
                         onAbrir={p.pasta_id ? () => navigate(`/processos/pasta/${p.pasta_id}`) : undefined} />
                     </td>
                     <td>
+                      {p.descricao && (
+                        <span aria-label="Este prazo tem uma descrição" title={p.descricao}
+                          style={{ marginRight: 4 }}>📝</span>
+                      )}
                       <span
                         style={{ color: '#2563eb', cursor: 'pointer', textDecoration: 'underline' }}
                         title="Ver detalhes do prazo"

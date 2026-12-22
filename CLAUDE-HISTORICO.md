@@ -1077,3 +1077,13 @@ testes de frontend, build de produção limpo e 340 testes de navegador (Playwri
 de acessibilidade/contraste que cobre a Agenda). Nenhuma falha. As 4 correções de hoje ficam
 confirmadas; rascunho apto a ser testado pelo usuário no PC antes de qualquer decisão sobre o
 `main`.
+## 24. Ícone de descrição na lista de Prazos (22/12/2026)
+
+Na tela **Prazos** (lista geral, não a aba dentro da pasta), alguns prazos têm descrição extra
+que o usuário precisa ler, mas nada na linha avisava disso. Adicionado um ícone 📝 na frente do
+texto da coluna "Pasta" quando `p.descricao` vem preenchido (`frontend/src/pages/Prazos/Prazos.js`),
+com `title={p.descricao}` — passar o mouse já mostra a descrição inteira, sem precisar abrir os
+Detalhes do Prazo. Prazo sem descrição continua sem o ícone. Teste novo:
+`Prazos.indicadorDescricao.test.js`. Verificado: `check-nomes-indefinidos` limpo, build de
+produção limpo.
+
