@@ -1321,3 +1321,39 @@ duas.
   XML/assinatura do evento + 7 de exclusão/cancelamento/download), `check-nomes-indefinidos`
   limpo, build de produção limpo, suíte de frontend completa 256/256.
 
+## 33. Bateria completa (22/12/2026, no Windows) — 4 falhas corrigidas
+
+Rodada depois da feature do item 32. Achou 4 falhas reais; analisei cada uma linha a
+linha antes de corrigir (nenhuma era "já falhava, não importa" — regra do item 7).
+
+- **1) Teste de "excluir nota com erro" quebrado** (`notas-fiscais.integration.test.js`):
+  bug só no TESTE que eu mesmo escrevi no item 32 — o helper `api()` daquele arquivo só
+  tinha `get`/`post`/`put`, esqueci de incluir `delete`. Corrigido (acrescentei o método).
+  Não era bug no sistema.
+- **2) `física — somente_peritos` (Pessoas)**: bug só no TESTE, de uma sessão anterior.
+  A "marca" usada para distinguir os dados do teste era `Perit<numero>` — e essa marca
+  entrava no nome de TODAS as profissões do teste, inclusive da profissão de controle
+  ("Contador"), que então virava "Contador Perit61831" e **continha** "perit" dentro de
+  si mesma, casando com o filtro (certo) `LIKE '%perit%'`. O filtro do backend está
+  correto; troquei a marca do teste para `PF<numero>` (não contém "perit"/"peric").
+- **3) `documentos.spec.js` (Novo Modelo) — lista de opções de "Destino do modelo"**:
+  teste desatualizado (de antes da feature de Recibo Avulso, item 29): a tela já tem a
+  opção "Recibo de recebimento avulso" entre os dois recibos consolidados, mas o teste
+  não sabia dela. Acrescentei a opção na lista esperada do teste.
+- **4) `processos-novo.spec.js` — campo "Número da Pasta" não vinha com o texto todo
+  selecionado**: bug real no FRONTEND (`Processos.js`), de uma sessão anterior (item do
+  campo "pasta já vem selecionada"). O campo era `<input type="number">`, e a API de
+  seleção de texto do navegador (`selectionStart`/`selectionEnd`/`.select()`) **não
+  funciona em campos `type="number"`** — o `.select()` chamado no código não tinha
+  nenhum efeito real (nunca selecionava nada), só passava despercebido porque nada
+  testava isso até agora. Troquei para `type="text" inputMode="numeric"` (mesmo padrão
+  já usado em outros campos numéricos do sistema, ex.: Financeiro) e mantive só dígitos
+  no `onChange` (`replace(/\D/g, '')`, já que perdeu a trava automática do `type=number`).
+  Com isso o `.select()` passa a funcionar de verdade.
+- Verificado (sem banco local neste ambiente, só o que dá pra checar aqui): `node --check`
+  nos 2 arquivos de integração alterados, suíte de frontend dos testes de Processos (7/7),
+  `check-nomes-indefinidos` limpo, build de produção limpo. Os testes de integração
+  (Pessoas e Notas Fiscais) e os e2e (Documentos e Novo Processo) **precisam ser
+  confirmados pelo usuário rodando a bateria completa de novo no Windows** — este
+  ambiente não tem MySQL nem Chromium pra rodar.
+

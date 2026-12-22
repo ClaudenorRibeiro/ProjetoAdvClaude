@@ -29,6 +29,7 @@ const api = (t = admin) => ({
   get: p => request(app).get(p).set('Authorization', `Bearer ${t}`),
   post: p => request(app).post(p).set('Authorization', `Bearer ${t}`),
   put: p => request(app).put(p).set('Authorization', `Bearer ${t}`),
+  delete: p => request(app).delete(p).set('Authorization', `Bearer ${t}`),
 });
 async function sql(q, params = []) {
   const conn = await conectarBancoTeste();

@@ -161,7 +161,7 @@ test('@critical Novo modelo: janela, campos por destino, as 2 opções de recibo
   const destino = m.getByLabel('Destino do modelo');
   await expect(destino.locator('option')).toHaveText([
     'Comum (procuração, contrato, declaração…)', 'Documento de partes (autores e réus)', 'Recibo de cliente', 'Recibo de parceria',
-    'Recibo consolidado do acordo: cliente', 'Recibo consolidado do acordo: parceria',
+    'Recibo consolidado do acordo: cliente', 'Recibo consolidado do acordo: parceria', 'Recibo de recebimento avulso',
     'Comunicado de audiência', 'Documento de perícia', 'Documento de prazo']);
   await semViolacoes(page, 'janela Novo Modelo');
   // validações, na ordem em que o sistema confere

@@ -957,11 +957,11 @@ export function ModalNovoProcesso({ pastaId, processoBase, apensoDe = null, onFe
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
                 <input aria-label="Número da Pasta"
                   ref={numPastaInputRef}
-                  type="number" min="1"
+                  type="text" inputMode="numeric" autoComplete="off"
                   className="form-control"
                   style={{ maxWidth: '110px' }}
                   value={form.numPasta}
-                  onChange={e => { usarPastaExistenteRef.current = false; numPastaTocadoRef.current = true; set('numPasta', e.target.value); }}
+                  onChange={e => { usarPastaExistenteRef.current = false; numPastaTocadoRef.current = true; set('numPasta', e.target.value.replace(/\D/g, '')); }}
                   onBlur={checarPastaEmUso}
                   autoFocus
                 />
