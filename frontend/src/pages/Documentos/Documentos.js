@@ -6,7 +6,7 @@
 // no S3. A geração de documentos a partir dos modelos vem na Fase 2.
 // ============================================================
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { documentosAPI, configuracaoAPI } from '../../services/api';
 import { formatarDataHora, toTitleCase } from '../../utils/formatters';
 import { toast } from 'react-toastify';
@@ -508,7 +508,7 @@ function ModelosEmailPerito() {
 // Histórico de documentos gerados (card recolhível, com filtro por período).
 // ------------------------------------------------------------
 const HIST_POR_PAGINA = 50;
-function HistoricoDocumentos() {
+export function HistoricoDocumentos() {
   const [aberto, setAberto] = useState(false);
   const [registros, setRegistros] = useState([]);
   const [total, setTotal] = useState(0);
@@ -517,12 +517,16 @@ function HistoricoDocumentos() {
   const [filtro, setFiltro] = useState({ de: '', ate: '' });
   const totalPaginas = Math.max(1, Math.ceil(total / HIST_POR_PAGINA));
 
+  // Trocar "De"/"Até" rápido dispara uma busca a cada letra digitada; sem isso, a resposta de
+  // uma busca mais antiga (com o filtro de antes) pode chegar depois e sobrescrever a mais nova.
+  const ultimaBusca = useRef(0);
   const carregar = useCallback(() => {
+    const minhaVez = ++ultimaBusca.current;
     setCarregando(true);
     documentosAPI.historico({ ...filtro, pagina, limite: HIST_POR_PAGINA })
-      .then(({ data }) => { if (data.ok) { setRegistros(data.dados.registros); setTotal(data.dados.total); } })
+      .then(({ data }) => { if (data.ok && minhaVez === ultimaBusca.current) { setRegistros(data.dados.registros); setTotal(data.dados.total); } })
       .catch(() => toast.error('Erro ao carregar histórico'))
-      .finally(() => setCarregando(false));
+      .finally(() => { if (minhaVez === ultimaBusca.current) setCarregando(false); });
   }, [filtro, pagina]);
 
   // Carrega ao abrir o card e sempre que o filtro/página mudarem.

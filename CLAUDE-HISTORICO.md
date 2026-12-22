@@ -1040,3 +1040,29 @@ nos outros passos do teste. Log temporário removido.
 horário no cálculo de data, outra de tempo de espera num aviso em 2º plano) — nenhum bug real no
 sistema. Pendente: rodar a bateria completa mais uma vez para confirmar 12/12, e os outros 11
 arquivos que usam o mesmo padrão de cálculo de data (seção 20) continuam sem revisão, por ora.
+
+## 22. Duas correções reais encontradas pela bateria (22/12/2026) — contraste na Agenda e corrida de requisições em Documentos
+
+Investigando as 2 falhas do navegador (Playwright) que sobraram da última bateria completa:
+
+- **Contraste de cor na Agenda (achado real de acessibilidade).** O nome do responsável/delegado
+  ao lado do título do evento (no calendário e na janela do dia) usa `opacity` pra ficar mais
+  discreto (itálico, meio apagado). Com `opacity: 0.85` (calendário) e `0.9` (janela do dia),
+  o texto branco misturado com a cor de fundo do evento cai abaixo do contraste mínimo de 4,5:1
+  pra pelo menos 2 das 6 cores de evento ("compromisso" e "tarefa", conferido matematicamente
+  com a fórmula oficial de contraste do WCAG). Subido pra `opacity: 0.95` nos dois lugares
+  (`frontend/src/pages/Agenda/Agenda.js`) — aí todas as 6 cores padrão ficam acima de 4,5:1,
+  com folga.
+- **Corrida de requisições no Histórico de documentos gerados (achado real, bug de verdade).**
+  Ao digitar rápido no filtro "De"/"Até" (como o teste faz, e como um usuário digitando rápido
+  faria), cada tecla dispara uma busca nova — e se a busca MAIS ANTIGA (com um filtro já
+  ultrapassado) responder DEPOIS da busca MAIS NOVA, ela sobrescreve a tela com resultado
+  errado (foi assim que o teste travou esperando "Nenhum documento gerado no período.": a
+  resposta antiga, com resultado, chegou depois e reapareceu). Corrigido em
+  `frontend/src/pages/Documentos/Documentos.js` (componente `HistoricoDocumentos`) com um
+  contador de "vez" (`useRef`) que descarta qualquer resposta que não seja mais a da busca mais
+  recente. **Teste novo e dedicado:** `Documentos.historico.test.js` — confirma (depois de
+  reverter a correção de propósito e ver o teste falhar, e repor e ver passar) que a tela
+  mantém o resultado da busca nova mesmo quando a antiga responde por último.
+- Verificado: `node --check`, `check-nomes-indefinidos`, build de produção, suíte de frontend
+  completa 241/241 (240 + o teste novo).

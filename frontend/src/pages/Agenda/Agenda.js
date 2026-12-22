@@ -88,7 +88,7 @@ function EventoCalendario({ event }) {
       </span>
       {resp && (
         <span style={{ flex: '0 1 auto', maxWidth: '50%', overflow: 'hidden', textOverflow: 'ellipsis',
-          whiteSpace: 'nowrap', opacity: 0.85, fontStyle: 'italic' }}>
+          whiteSpace: 'nowrap', opacity: 0.95, fontStyle: 'italic' }}>
           {resp}
         </span>
       )}
@@ -457,7 +457,7 @@ export default function Agenda() {
                           {(ev.tipo === 'audiencia' || ev.tipo === 'pericia') && <BotaoCopiarNumero numero={ev.dados?.processo_numero} tamanho={TAMANHO_ICONE_COPIAR} />}
                         </span>
                         {resp && (
-                          <span style={{ flexShrink: 0, fontStyle: 'italic', opacity: 0.9, fontSize: '13px', whiteSpace: 'nowrap' }}>
+                          <span style={{ flexShrink: 0, fontStyle: 'italic', opacity: 0.95, fontSize: '13px', whiteSpace: 'nowrap' }}>
                             {resp}
                           </span>
                         )}
