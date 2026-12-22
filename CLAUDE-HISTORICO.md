@@ -1001,3 +1001,24 @@ completa no Windows deu 663/665 (2 falhas). Investigação:
 - Conclusão: as duas falhas eram só do processo de teste, não do sistema nem dos testes
   novos. Pendente: rodar a bateria completa mais uma vez, de forma limpa, para confirmar
   12/12.
+
+## 20. Correção real encontrada + nova rodada de investigação do Google Agenda (22/12/2026)
+
+A bateria completa rodou de novo (limpa, sem o comando duplicado da vez passada) e deu as
+MESMAS 2 falhas em `agenda.integration.test.js` — prova de que a explicação anterior (arquivo
+rodando em dobro) estava ERRADA. Reabrindo a investigação:
+
+- **"criar... data passada só o admin pode" — causa real encontrada, corrigida.** O helper
+  `dia(n)` do teste calculava a data com `new Date(); .setDate(...); .toISOString()` — isso usa
+  o fuso UTC pra formatar, não o de Brasília. Perto da meia-noite local (ex.: bateria rodada às
+  22h56 de Brasília), o UTC já virou o dia seguinte, e "ontem" (`dia(-1)`) calculava errado,
+  virando "hoje" — por isso o bloqueio pra usuário comum não disparava. Corrigido pra usar o
+  mesmo cálculo de `hojeBrasilia()` (`toLocaleDateString('sv-SE', {timeZone:'America/Sao_Paulo'})`).
+  Esse MESMO padrão (`toISOString().slice(0,10)` pra calcular uma data) aparece em outros 11
+  arquivos de teste, mas só nesse caso ele é usado de um jeito sensível à borda exata
+  ("ontem" vs "hoje") — os outros usos não pareceram ter esse risco; não mexido nos outros 11
+  por enquanto (fica pendente, perguntar ao usuário se quer revisar os outros também).
+- **Google Agenda (2 avisos em vez de 1 na edição) — ainda sem causa certa.** Reabri o log
+  temporário (agora mais detalhado: mostra se CADA chamada retornou sem enviar ou foi enviar de
+  verdade) e pedi pro usuário rodar só esse arquivo com `node --test` direto (não mais o script
+  npm, pra eliminar de vez a hipótese do arquivo rodando em dobro).

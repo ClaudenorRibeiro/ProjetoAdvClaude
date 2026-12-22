@@ -40,7 +40,9 @@ async function criarUsuario(rotulo, nivel, { permissoes = [], google_ativo = fal
   return { id, token: emitir(id, nivel, `sessao-${seq}`) };
 }
 
-const dia = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+// Fuso de Brasília (não UTC): perto da meia-noite local, toISOString() já pode estar no dia
+// seguinte em UTC e confundir "ontem" com "hoje" — mesmo cálculo de hojeBrasilia() (helpers.js).
+const dia = (n) => new Date(Date.now() + n * 86400000).toLocaleDateString('sv-SE', { timeZone: 'America/Sao_Paulo' });
 const corpo = (extra = {}) => ({ titulo: 'Reunião', data: dia(3), ...extra });
 
 test.before(async () => {
