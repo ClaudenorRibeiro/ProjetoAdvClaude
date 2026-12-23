@@ -1427,3 +1427,24 @@ escondido ali, só funcionando pelo menu Financeiro.
 - Verificado: build de produção limpo, suíte de frontend completa 266/266,
   `check-nomes-indefinidos` limpo.
 
+## 36. Botão "✕ Trocar pasta/processo" na aba "Por processo" do Financeiro (23/12/2026)
+
+Usuário notou que, depois de escolher pasta e processo na aba "Por processo" do módulo
+Financeiro, não havia como voltar à tela inicial (em branco) sem recarregar a página ou
+sair e entrar de novo pelo menu — apagar o texto do campo "Pasta" não desfazia a escolha
+(conferido no código: nada reagia à mudança do texto além de atualizar a busca).
+
+- **Correção** (`Financeiro.js`): nova função `trocarPastaProcesso()` que limpa `pastaSel`,
+  `processoId`, `buscaPasta`, `processos`, `conta` e `acordos` de uma vez, voltando a aba ao
+  estado inicial ("Selecione uma pasta e um processo..."). Novo botão "✕ Trocar
+  pasta/processo", ao lado do seletor de Processo, só aparece depois que uma pasta foi
+  escolhida.
+- **Teste**: acrescentado ao teste e2e `@critical` já existente
+  (`financeiro-controles.spec.js`) — depois de abrir um processo, clica em "✕ Trocar
+  pasta/processo" e confere que a tela volta ao estado inicial (campo Pasta vazio, sem
+  seletor de Processo, sem violação de acessibilidade), e então reabre o processo para
+  continuar o resto do teste normalmente.
+- Verificado: build de produção limpo, suíte de frontend completa 266/266,
+  `check-nomes-indefinidos` limpo. O teste e2e precisa ser confirmado pelo usuário rodando
+  a bateria completa no Windows (este ambiente não tem Chromium/banco pra rodar Playwright).
+

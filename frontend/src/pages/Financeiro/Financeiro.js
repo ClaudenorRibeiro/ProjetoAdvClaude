@@ -161,6 +161,18 @@ export default function Financeiro() {
     } catch { setProcessos([]); }
   }
 
+  // "✕ Trocar pasta/processo": volta a aba "Por processo" ao estado inicial, sem precisar
+  // recarregar a tela nem sair e voltar pelo menu.
+  function trocarPastaProcesso() {
+    setPastas([]);
+    setBuscaPasta('');
+    setPastaSel(null);
+    setProcessos([]);
+    setProcessoId('');
+    setConta(null);
+    setAcordos([]);
+  }
+
   const carregar = useCallback(async () => {
     if (!processoId) return;
     const minhaSeq = ++carregarSeqRef.current;
@@ -263,6 +275,11 @@ export default function Financeiro() {
                 {processos.map(p => <option key={p.id} value={p.id}>{p.numProc || `#${p.id}`}</option>)}
               </select>
             </div>
+          )}
+          {pastaSel && (
+            <button className="btn btn-outline" onClick={trocarPastaProcesso} title="Limpa a pasta e o processo escolhidos">
+              ✕ Trocar pasta/processo
+            </button>
           )}
           {processoId && (
             <div style={{ display: 'flex', gap: '8px' }}>

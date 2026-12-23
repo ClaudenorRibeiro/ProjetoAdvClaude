@@ -69,6 +69,15 @@ test('@critical Financeiro: abas, janelas, validações, recebimento, multa, rep
   await semViolacoes(page, 'Financeiro — processo com acordos');
   await erroDeTela(page);
 
+  // "✕ Trocar pasta/processo": volta ao estado inicial sem precisar recarregar a tela.
+  await page.getByRole('button', { name: '✕ Trocar pasta/processo' }).click();
+  await expect(page.getByText('Selecione uma pasta e um processo para ver o financeiro')).toBeVisible();
+  await expect(page.getByPlaceholder('Buscar pasta pelo título ou número...')).toHaveValue('');
+  await expect(page.getByLabel('Processo', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '✕ Trocar pasta/processo' })).toHaveCount(0);
+  await semViolacoes(page, 'Financeiro — depois de "Trocar pasta/processo"');
+  await abrirProcesso(page);
+
   await page.getByRole('button', { name: '+ Lançamento' }).click();
   await expect(modal(page).getByRole('heading', { name: 'Novo Lançamento' })).toBeVisible();
   await semViolacoes(page, 'janela Novo Lançamento');
