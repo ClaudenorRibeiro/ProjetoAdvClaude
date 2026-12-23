@@ -1470,4 +1470,7 @@ novos que eu mesmo escrevi no item 34 (próximo número de DPS).
 - Verificado: `node --check`, bateria rápida do backend 187/187. Os testes de integração de
   verdade (que dependem de MySQL) precisam ser confirmados pelo usuário rodando a bateria
   completa de novo no Windows — este ambiente não tem banco pra rodar.
+- **Confirmado pelo usuário: bateria completa rodada de novo, 12/12, tudo passou.** Rascunho
+  estável com tudo desta sessão (cancelamento/exclusão de NFS-e, próximo número de DPS,
+  botão "Mudar Pasta ou Processo", correção do "Gerar nota fiscal" na aba da Pasta).
 

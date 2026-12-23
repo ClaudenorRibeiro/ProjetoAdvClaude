@@ -224,12 +224,10 @@ Documentos, Avisos aos Clientes, Agenda (+ Google Agenda), Relatórios
 (fóruns/varas/auxiliares), Configurações, Vigilância de processo, aviso
 diário de andamentos do DataJud, integração DataJud/CNJ.
 
-- Última bateria completa no Windows: **23/12/2026, 12/12, tudo passou** (rascunho atual:
-  cancelamento oficial de NFS-e junto ao governo + exclusão de nota com erro, e as 4 falhas
-  reais achadas pela bateria anterior e corrigidas — helper de teste sem `delete`, marca de
-  teste que colidia com o próprio filtro de peritos, lista de destinos de modelo de documento
-  desatualizada, e o campo Número da Pasta, que usava `type="number"` e por isso nunca
-  selecionava o texto de verdade — confirmadas nesta bateria completa, sem nenhuma falha).
+- Última bateria completa no Windows: **23/12/2026 (2ª rodada do dia), 12/12, tudo passou**
+  (rascunho atual: tudo do item anterior + campo "Próximo número de DPS" em Configurações,
+  botão "✕ Mudar Pasta ou Processo" no Financeiro, e a correção do "Gerar nota fiscal" que
+  faltava na aba Financeiro dentro da Pasta do processo — ver CLAUDE-HISTORICO.md §34-37).
 - Pendências conhecidas em aberto (conferir com o usuário antes de agir):
   - **P7**: conferir PM2 no servidor real — só no fim de semana, com aviso
     prévio do usuário.
