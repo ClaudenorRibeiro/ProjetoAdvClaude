@@ -161,7 +161,7 @@ export default function Financeiro() {
     } catch { setProcessos([]); }
   }
 
-  // "✕ Trocar pasta/processo": volta a aba "Por processo" ao estado inicial, sem precisar
+  // "✕ Mudar Pasta ou Processo": volta a aba "Por processo" ao estado inicial, sem precisar
   // recarregar a tela nem sair e voltar pelo menu.
   function trocarPastaProcesso() {
     setPastas([]);
@@ -278,7 +278,7 @@ export default function Financeiro() {
           )}
           {pastaSel && (
             <button className="btn btn-outline" onClick={trocarPastaProcesso} title="Limpa a pasta e o processo escolhidos">
-              ✕ Trocar pasta/processo
+              ✕ Mudar Pasta ou Processo
             </button>
           )}
           {processoId && (
