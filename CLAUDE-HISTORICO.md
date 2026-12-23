@@ -1367,3 +1367,40 @@ linha antes de corrigir (nenhuma era "já falhava, não importa" — regra do it
   nenhuma falha** (nem a instabilidade pontual do dia anterior se repetiu). Rascunho
   confirmado estável.
 
+## 34. Campo "Próximo número de DPS" em Configurações > Nota Fiscal (23/12/2026)
+
+Usuário perguntou qual seria o número da nota fiscal ao testar uma emissão real. Expliquei
+(conferindo o código, nunca de memória) a diferença entre o **número da DPS** (o que o
+sistema manda pro governo, controlado por um contador interno nosso, `proximo_numero_dps`
+em `configuracoes_integracoes`/`nfse`, que hoje não aparecia em tela nenhuma) e o **número da
+NFS-e** (atribuído pela prefeitura na resposta, nunca decidido por nós). Usuário confirmou o
+entendimento e pediu um campo em Configurações para o administrador poder definir o próximo
+número de DPS manualmente, com confirmação de senha sempre que for mudado.
+
+- **Backend** (`configuracaoController.js`, `salvarIntegracao`, módulo `nfse`): ao salvar,
+  compara o `proximoNumeroDps` enviado com o valor já salvo. Se for igual (ou não vier no
+  corpo), mantém — sem pedir senha. Se for diferente, exige `senhaConfirmacao` no corpo e
+  confere com bcrypt contra a senha do próprio usuário logado (`req.usuario.id`); errada ou
+  ausente = recusado (403/400) e NADA é salvo (nem os outros campos do módulo). Valor
+  precisa ser inteiro entre 1 e 999999999999999 (15 dígitos — o mesmo tamanho que
+  `montarXmlDps` já usa no `padStart(15)` do Id da DPS).
+- **Frontend** (`Configuracoes.js`, aba Integrações > Nota Fiscal): novo campo "Próximo
+  número de DPS a ser enviado" (só dígitos). Ao clicar em Salvar com o número alterado,
+  abre o novo modal `ModalConfirmarSenha` (componente genérico novo em
+  `components/ui/`, reaproveitável — havia duas cópias quase idênticas de um modal parecido
+  só para "agendar fora do dia útil", em Audiências e Perícias; não mexi nessas duas, só não
+  dupliquei de novo). O modal confere a senha com `/api/auth/verificar-senha` (rota que já
+  existia, usada em outras confirmações sensíveis) e só então reenvia o salvamento com a
+  senha junto, pro backend conferir de novo.
+- **Testes**: backend (`notas-fiscais.integration.test.js`) — sem senha recusa e não muda
+  nada; senha errada recusa (403) e não muda nada; senha certa muda e fica gravado; mesmo
+  número ou campo ausente não pede senha; valores inválidos (zero, negativo, decimal, texto,
+  16 dígitos, lista, objeto) recusados sem gravar. Frontend: `ModalConfirmarSenha.test.js`
+  (RTL completo do componente novo — senha vazia, errada, certa, Cancelar) e
+  `Configuracoes.proximoNumeroDps.test.js` (verifica o campo, a trava antes de salvar e o
+  encadeamento do modal — no mesmo padrão de inspeção de código já usado em
+  `Integracoes.erroReal.test.js` para esta mesma tela, que é grande demais para renderizar
+  inteira em teste).
+- Verificado: `node --check`, bateria rápida do backend 187/187, suíte de frontend completa
+  264/264, `check-nomes-indefinidos` limpo, build de produção limpo.
+

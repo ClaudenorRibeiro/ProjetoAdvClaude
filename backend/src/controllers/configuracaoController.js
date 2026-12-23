@@ -795,6 +795,15 @@ async function salvarIntegracao(req, res) {
         return erro(res, 'Modo da retenção de ISS inválido.');
       }
 
+      // Lida com o certificado (mantém o já salvo quando nada novo é enviado) e, mais
+      // abaixo, também serve para comparar o número de DPS com o valor já salvo.
+      const [existenteNfse] = await pool.execute(
+        `SELECT configuracoes FROM configuracoes_integracoes WHERE modulo = 'nfse' LIMIT 1`
+      );
+      const cfgAtual = (existenteNfse.length && existenteNfse[0].configuracoes)
+        ? (typeof existenteNfse[0].configuracoes === 'string' ? JSON.parse(existenteNfse[0].configuracoes) : existenteNfse[0].configuracoes)
+        : {};
+
       const certificadoBase64 = String(configuracoes.certificadoBase64 || '').trim();
       const certificadoSenha  = String(configuracoes.certificadoSenha  || '').trim();
       delete configuracoes.certificadoBase64;
@@ -814,21 +823,13 @@ async function salvarIntegracao(req, res) {
         configuracoes.certificadoSenhaCifrada = criptografar(certificadoSenha);
         configuracoes.certificadoValidade = extraido.validade.toISOString().slice(0, 10);
         configuracoes.certificadoCnpjDetectado = extraido.cnpjCertificado;
-      } else {
+      } else if (cfgAtual.certificadoCifrado) {
         // Nenhum arquivo novo enviado: mantém o certificado já salvo (se houver) em vez
         // de apagá-lo — o front nunca reenvia essas chaves de volta (ver buscarIntegracoes).
-        const [existente] = await pool.execute(
-          `SELECT configuracoes FROM configuracoes_integracoes WHERE modulo = 'nfse' LIMIT 1`
-        );
-        const cfgAtual = (existente.length && existente[0].configuracoes)
-          ? (typeof existente[0].configuracoes === 'string' ? JSON.parse(existente[0].configuracoes) : existente[0].configuracoes)
-          : {};
-        if (cfgAtual.certificadoCifrado) {
-          configuracoes.certificadoCifrado = cfgAtual.certificadoCifrado;
-          configuracoes.certificadoSenhaCifrada = cfgAtual.certificadoSenhaCifrada;
-          configuracoes.certificadoValidade = cfgAtual.certificadoValidade;
-          configuracoes.certificadoCnpjDetectado = cfgAtual.certificadoCnpjDetectado;
-        }
+        configuracoes.certificadoCifrado = cfgAtual.certificadoCifrado;
+        configuracoes.certificadoSenhaCifrada = cfgAtual.certificadoSenhaCifrada;
+        configuracoes.certificadoValidade = cfgAtual.certificadoValidade;
+        configuracoes.certificadoCnpjDetectado = cfgAtual.certificadoCnpjDetectado;
       }
 
       if (ativo) {
@@ -842,9 +843,34 @@ async function salvarIntegracao(req, res) {
         }
       }
 
-      if (!configuracoes.serieDps) configuracoes.serieDps = '1';
-      if (!configuracoes.proximoNumeroDps) configuracoes.proximoNumeroDps = 1;
-      if (!configuracoes.ambiente) configuracoes.ambiente = 'homologacao';
+      // Próximo número de DPS: muda a numeração fiscal que vai pro governo — mudar esse
+      // número exige confirmar a senha do próprio administrador (ação sensível, igual ao
+      // padrão já usado em Audiências/Perícias para agendar fora do dia útil).
+      const senhaConfirmacao = String(req.body.senhaConfirmacao || '');
+      delete configuracoes.senhaConfirmacao;
+      const numeroAtualDps = Number(cfgAtual.proximoNumeroDps) || 1;
+      if (configuracoes.proximoNumeroDps === undefined || configuracoes.proximoNumeroDps === null
+          || String(configuracoes.proximoNumeroDps).trim() === '') {
+        configuracoes.proximoNumeroDps = numeroAtualDps;
+      } else {
+        const numeroNovoDps = Number(configuracoes.proximoNumeroDps);
+        if (!Number.isInteger(numeroNovoDps) || numeroNovoDps < 1 || numeroNovoDps > 999999999999999) {
+          return erro(res, 'Próximo número de DPS precisa ser um número inteiro entre 1 e 999999999999999.');
+        }
+        if (numeroNovoDps !== numeroAtualDps) {
+          if (!senhaConfirmacao) {
+            return erro(res, 'Para mudar o próximo número de DPS, confirme sua senha.');
+          }
+          const bcrypt = require('bcryptjs');
+          const [u] = await pool.execute('SELECT senha_hash FROM usuarios WHERE id = ? AND ativo = 1', [req.usuario.id]);
+          const senhaCorreta = u.length && await bcrypt.compare(senhaConfirmacao, u[0].senha_hash);
+          if (!senhaCorreta) return erro(res, 'Senha incorreta.', 403);
+        }
+        configuracoes.proximoNumeroDps = numeroNovoDps;
+      }
+
+      if (!configuracoes.serieDps) configuracoes.serieDps = cfgAtual.serieDps || '1';
+      if (!configuracoes.ambiente) configuracoes.ambiente = cfgAtual.ambiente || 'homologacao';
     }
 
     // CNJ (DJEN): defesa no servidor, além da tela.

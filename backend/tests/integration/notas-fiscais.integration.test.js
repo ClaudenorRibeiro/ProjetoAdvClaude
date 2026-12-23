@@ -139,6 +139,49 @@ test('configuração: salvar outro campo sem reenviar o certificado NÃO apaga o
   assert.equal(depois.aliquotaSimplesValor, 9);
 });
 
+test('configuração: próximo número de DPS — mudar exige senha do administrador; manter o mesmo valor não exige', async () => {
+  const base = { ativo: true, cnpj: '26307127000141', inscricaoMunicipal: '000000055797326', codigoMunicipio: '3550308', codigoTributacaoNacional: '1714001' };
+  const atual = () => api().get('/api/configuracoes/integracoes').then(r => r.body.dados.nfse.proximoNumeroDps);
+
+  assert.equal(await atual(), 1);  // ninguém mexeu ainda: continua no padrão
+
+  // Sem senha = recusado, e o número não muda.
+  const semSenha = await api().put('/api/configuracoes/integracoes/nfse').send({ ...base, proximoNumeroDps: 500 });
+  assert.equal(semSenha.status, 400);
+  assert.match(semSenha.body.mensagem, /confirme sua senha/i);
+  assert.equal(await atual(), 1);
+
+  // Senha errada = recusado (403), e o número não muda.
+  const senhaErrada = await api().put('/api/configuracoes/integracoes/nfse').send({ ...base, proximoNumeroDps: 500, senhaConfirmacao: 'Errada@123' });
+  assert.equal(senhaErrada.status, 403);
+  assert.match(senhaErrada.body.mensagem, /senha incorreta/i);
+  assert.equal(await atual(), 1);
+
+  // Senha certa = aceito, o número muda e fica gravado.
+  const senhaCerta = await api().put('/api/configuracoes/integracoes/nfse').send({ ...base, proximoNumeroDps: 500, senhaConfirmacao: 'TesteSeguro123!' });
+  assert.equal(senhaCerta.status, 200, JSON.stringify(senhaCerta.body));
+  assert.equal(await atual(), 500);
+
+  // Salvar de novo com o MESMO número (500): não é mudança, não pede senha.
+  const mesmoNumero = await api().put('/api/configuracoes/integracoes/nfse').send({ ...base, proximoNumeroDps: 500 });
+  assert.equal(mesmoNumero.status, 200, JSON.stringify(mesmoNumero.body));
+  assert.equal(await atual(), 500);
+
+  // Salvar sem mandar o campo (tela não mexeu nele): mantém o valor gravado, sem senha.
+  const semCampo = await api().put('/api/configuracoes/integracoes/nfse').send(base);
+  assert.equal(semCampo.status, 200, JSON.stringify(semCampo.body));
+  assert.equal(await atual(), 500);
+});
+
+test('configuração: próximo número de DPS — só inteiro positivo até 15 dígitos; valor inválido não grava nem precisa de senha', async () => {
+  const base = { ativo: true, cnpj: '26307127000141', inscricaoMunicipal: '000000055797326', codigoMunicipio: '3550308', codigoTributacaoNacional: '1714001' };
+  for (const invalido of [0, -5, 1.5, 'abc', 1000000000000000, [1, 2], { a: 1 }]) {
+    const r = await api().put('/api/configuracoes/integracoes/nfse').send({ ...base, proximoNumeroDps: invalido, senhaConfirmacao: 'TesteSeguro123!' });
+    assert.equal(r.status, 400, `valor ${JSON.stringify(invalido)} deveria ser recusado`);
+  }
+  assert.equal((await api().get('/api/configuracoes/integracoes')).body.dados.nfse.proximoNumeroDps, 500);  // nada mudou
+});
+
 test('situacao-ativa: agora reflete ativada, com os modos de alíquota/retenção', async () => {
   const r = await api().get('/api/financeiro/notas-fiscais/situacao-ativa');
   assert.equal(r.body.dados.ativo, true);

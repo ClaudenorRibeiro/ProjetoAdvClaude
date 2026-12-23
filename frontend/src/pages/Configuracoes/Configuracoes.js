@@ -4,7 +4,7 @@
 // Acesso restrito ao administrador
 // ============================================================
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { configuracaoAPI, manutencaoAPI, etiquetasAPI, processosAPI } from '../../services/api';
 import EtiquetaAcordoConfig from './EtiquetaAcordoConfig';
 import { EditorEtiquetasCinco, cincoLinhasEtiqueta, MODULOS_ETIQUETA_ESCRITORIO } from '../../components/Etiquetas';
@@ -12,6 +12,7 @@ import { formatarData, formatarDataHora, hojeLocal, toTitleCase, mascaraTelefone
 import { UFS } from '../../utils/ufs';
 import { toast } from 'react-toastify';
 import ModalConfirmar from '../../components/ui/ModalConfirmar';
+import ModalConfirmarSenha from '../../components/ui/ModalConfirmarSenha';
 import AvisosConfig from './AvisosConfig';
 import AvisoAndamentosConfig from './AvisoAndamentosConfig';
 import LimitesRelatorios from './LimitesRelatorios';
@@ -1442,11 +1443,16 @@ function TabIntegracoes() {
   const [integracoes, setIntegracoes] = useState({});
   const [carregando, setCarregando]   = useState(true);
   const [salvando, setSalvando]       = useState('');
+  const [modalSenhaDps, setModalSenhaDps] = useState(false);
+  // Guarda o número de DPS como veio do servidor, para saber se o usuário mudou o campo
+  // (só então a troca exige confirmar a senha — ver salvarModulo).
+  const nfseNumeroDpsOriginalRef = useRef(1);
 
   useEffect(() => {
     configuracaoAPI.buscarIntegracoes().then(r => {
       if (r.data.ok) {
         const dados = r.data.dados || {};
+        nfseNumeroDpsOriginalRef.current = Number(dados.nfse?.proximoNumeroDps) || 1;
         // Se já existe config AASP mas sem URL (config antiga), pré-preenche com a URL padrão
         // para o usuário só conferir e salvar — sem quebrar a busca.
         if (dados.aasp && !dados.aasp.url) dados.aasp = { ...dados.aasp, url: URL_PADRAO_AASP };
@@ -1471,7 +1477,7 @@ function TabIntegracoes() {
     }));
   }
 
-  async function salvarModulo(modulo) {
+  async function salvarModulo(modulo, senhaConfirmacao) {
     // CNJ (DJEN): nenhuma OAB pode ficar incompleta. Toda linha precisa de número E UF
     // (não pode linha vazia). Escritório sem nenhuma OAB (zero linhas) pode salvar.
     if (modulo === 'cnj') {
@@ -1481,12 +1487,22 @@ function TabIntegracoes() {
         return toast.error('Cada OAB monitorada precisa ter número e UF. Preencha ou remova as linhas incompletas.');
       }
     }
+    // Nota Fiscal: mudar o próximo número de DPS exige confirmar a senha antes de salvar
+    // (ação sensível — muda a numeração fiscal oficial enviada ao governo).
+    if (modulo === 'nfse' && !senhaConfirmacao) {
+      const numeroDigitado = Number(integracoes.nfse?.proximoNumeroDps);
+      if (Number.isFinite(numeroDigitado) && numeroDigitado !== nfseNumeroDpsOriginalRef.current) {
+        return setModalSenhaDps(true);
+      }
+    }
     setSalvando(modulo);
     try {
       // `chaveDefinida` é só um aviso pra tela (não é config de verdade) — não some se
       // for enviado, mas não faz sentido guardar no JSON de configuração.
       const { chaveDefinida, certificadoDefinido, certificadoValidade, ...payload } = integracoes[modulo] || {};
+      if (senhaConfirmacao) payload.senhaConfirmacao = senhaConfirmacao;
       await configuracaoAPI.salvarIntegracao(modulo, payload);
+      if (modulo === 'nfse') nfseNumeroDpsOriginalRef.current = Number(payload.proximoNumeroDps) || nfseNumeroDpsOriginalRef.current;
       toast.success(`Configurações de ${modulo} salvas!`);
     } catch (err) { toast.error(err.response?.data?.mensagem || 'Erro ao salvar'); }
     finally { setSalvando(''); }
@@ -1946,11 +1962,34 @@ function TabIntegracoes() {
             onChange={e => setModulo('nfse','diasAlertaCertificado', e.target.value)} />
         </div>
 
+        <h4 style={{fontSize:'13px',color:'#1e2a3a',marginTop:'20px'}}>Numeração da DPS</h4>
+        <div className="form-group">
+          <label className="form-label">Próximo número de DPS a ser enviado</label>
+          <input aria-label="Próximo número de DPS" type="text" inputMode="numeric" className="form-control"
+            style={{ maxWidth: '200px' }} value={nfse.proximoNumeroDps ?? ''}
+            onChange={e => setModulo('nfse','proximoNumeroDps', e.target.value.replace(/\D/g, ''))} />
+          <small style={{ color: '#5b6472' }}>
+            A próxima nota fiscal vai usar exatamente este número. Mudar aqui pede sua senha,
+            porque muda a numeração fiscal oficial enviada ao governo — número da NFS-e em si
+            continua sendo decidido pela prefeitura, só o da DPS é controlado por aqui.
+          </small>
+        </div>
+
         <button className="btn btn-primary" onClick={() => salvarModulo('nfse')}
           disabled={salvando === 'nfse'}>
           {salvando === 'nfse' ? 'Salvando...' : 'Salvar configurações de Nota Fiscal'}
         </button>
       </div>
+
+      {modalSenhaDps && (
+        <ModalConfirmarSenha
+          titulo="Confirmar troca do número da DPS"
+          mensagem="Você está mudando o próximo número de DPS a ser enviado ao governo. Confirme sua senha para continuar."
+          textoBotao="Confirmar e salvar"
+          onCancelar={() => setModalSenhaDps(false)}
+          onConfirmar={async (senha) => { setModalSenhaDps(false); await salvarModulo('nfse', senha); }}
+        />
+      )}
     </div>
   );
 }
