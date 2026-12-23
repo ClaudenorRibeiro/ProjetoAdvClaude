@@ -1448,3 +1448,26 @@ sair e entrar de novo pelo menu — apagar o texto do campo "Pasta" não desfazi
   `check-nomes-indefinidos` limpo. O teste e2e precisa ser confirmado pelo usuário rodando
   a bateria completa no Windows (este ambiente não tem Chromium/banco pra rodar Playwright).
 
+## 37. Bateria completa (23/12/2026) achou 6 falhas — causadas pelos meus próprios testes de "próximo número de DPS" (item 34)
+
+Usuário rodou a bateria completa e ela achou 6 falhas, todas dentro de
+`notas-fiscais.integration.test.js`: as 3 de emissão (`emitir: ...`), e mais 3 em cascata
+(excluir/cancelar/baixar XML-PDF de nota cancelada) que dependiam da emissão ter dado certo.
+Analisei linha a linha e a causa real **não era bug no sistema**: era um bug nos 2 testes
+novos que eu mesmo escrevi no item 34 (próximo número de DPS).
+
+- **Causa**: `salvarIntegracao` (módulo `nfse`) reescreve a configuração INTEIRA a cada
+  `PUT` — não existe merge parcial, exceto pros campos de certificado e, agora, do número
+  da DPS (que o próprio código preserva de propósito). Meus 2 testes novos mandavam um
+  `base` só com os dados fiscais obrigatórios, **sem** `aliquotaSimplesModo` /
+  `aliquotaSimplesValor` / `retencaoIssModo` / `retencaoIssFixo` — e como rodam ANTES dos
+  testes de emissão (mesmo arquivo, mesma sequência), cada `PUT` deles apagava a alíquota
+  que o teste anterior tinha configurado. Quando os testes de emissão rodavam depois, a
+  nota falhava com "Informe a alíquota do Simples Nacional." — gerando a cascata de falhas.
+- **Correção**: acrescentei os mesmos 4 campos de alíquota/retenção (`aliquotaSimplesModo:
+  'fixa', aliquotaSimplesValor: 9.00, retencaoIssModo: 'fixa', retencaoIssFixo: false`) no
+  `base` dos 2 testes — nenhuma linha de produção mudou, só os testes.
+- Verificado: `node --check`, bateria rápida do backend 187/187. Os testes de integração de
+  verdade (que dependem de MySQL) precisam ser confirmados pelo usuário rodando a bateria
+  completa de novo no Windows — este ambiente não tem banco pra rodar.
+

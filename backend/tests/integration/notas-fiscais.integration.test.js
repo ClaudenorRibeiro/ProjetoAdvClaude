@@ -140,7 +140,10 @@ test('configuração: salvar outro campo sem reenviar o certificado NÃO apaga o
 });
 
 test('configuração: próximo número de DPS — mudar exige senha do administrador; manter o mesmo valor não exige', async () => {
-  const base = { ativo: true, cnpj: '26307127000141', inscricaoMunicipal: '000000055797326', codigoMunicipio: '3550308', codigoTributacaoNacional: '1714001' };
+  // Inclui alíquota/retenção (igual ao teste anterior) — salvar aqui reescreve a configuração
+  // inteira, e os testes de emissão mais abaixo precisam dessa alíquota continuar configurada.
+  const base = { ativo: true, cnpj: '26307127000141', inscricaoMunicipal: '000000055797326', codigoMunicipio: '3550308', codigoTributacaoNacional: '1714001',
+    aliquotaSimplesModo: 'fixa', aliquotaSimplesValor: 9.00, retencaoIssModo: 'fixa', retencaoIssFixo: false };
   const atual = () => api().get('/api/configuracoes/integracoes').then(r => r.body.dados.nfse.proximoNumeroDps);
 
   assert.equal(await atual(), 1);  // ninguém mexeu ainda: continua no padrão
@@ -174,7 +177,8 @@ test('configuração: próximo número de DPS — mudar exige senha do administr
 });
 
 test('configuração: próximo número de DPS — só inteiro positivo até 15 dígitos; valor inválido não grava nem precisa de senha', async () => {
-  const base = { ativo: true, cnpj: '26307127000141', inscricaoMunicipal: '000000055797326', codigoMunicipio: '3550308', codigoTributacaoNacional: '1714001' };
+  const base = { ativo: true, cnpj: '26307127000141', inscricaoMunicipal: '000000055797326', codigoMunicipio: '3550308', codigoTributacaoNacional: '1714001',
+    aliquotaSimplesModo: 'fixa', aliquotaSimplesValor: 9.00, retencaoIssModo: 'fixa', retencaoIssFixo: false };
   for (const invalido of [0, -5, 1.5, 'abc', 1000000000000000, [1, 2], { a: 1 }]) {
     const r = await api().put('/api/configuracoes/integracoes/nfse').send({ ...base, proximoNumeroDps: invalido, senhaConfirmacao: 'TesteSeguro123!' });
     assert.equal(r.status, 400, `valor ${JSON.stringify(invalido)} deveria ser recusado`);
