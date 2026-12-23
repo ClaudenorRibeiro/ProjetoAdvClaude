@@ -1363,4 +1363,7 @@ linha antes de corrigir (nenhuma era "já falhava, não importa" — regra do it
   a linha da tabela a tempo) — rodado sozinho pelo usuário, passou em 10,2s: foi
   instabilidade pontual da máquina (provavelmente por causa da carga da bateria inteira
   rodando ao mesmo tempo), não um bug real. Bateria completa: **13/13 etapas aprovadas.**
+- **Bateria completa rodada de novo pelo usuário (23/12/2026): 12/12, tudo passou, sem
+  nenhuma falha** (nem a instabilidade pontual do dia anterior se repetiu). Rascunho
+  confirmado estável.
 
