@@ -70,6 +70,10 @@ export default function PastaDetalhe() {
   const podeVerAudiencias      = temPermissao('audiencias', 'visualizar');
   const podeVerPericias        = temPermissao('pericias', 'visualizar');
   const podeVerFinanceiro      = temPermissao('financeiro', 'visualizar');
+  const podeEmitirNfse         = temPermissao('notas_fiscais', 'cadastrar');
+  const [nfseConfig, setNfseConfig] = useState(null); // null = ainda não carregou; { ativo, aliquotaSimplesModo, ... }
+  useEffect(() => { financeiroAPI.nfseSituacaoAtiva().then(({ data }) => { if (data.ok) setNfseConfig(data.dados); }).catch(() => {}); }, []);
+  const nfseAtiva = !!nfseConfig?.ativo;
   const podeCadastrarAndamento = temPermissao('processos.andamentos', 'cadastrar');
   const podeAlterarAndamento   = temPermissao('processos.andamentos', 'alterar');
   const podeExcluirAndamento   = temPermissao('processos.andamentos', 'excluir');
@@ -1799,7 +1803,8 @@ export default function PastaDetalhe() {
                         onEditar={() => { setAcordoEditandoFin(a.id); setModalAcordoFin(true); }}
                         onExcluir={() => excluirAcordoFin(a)}
                         onMudou={carregarFinanceiro}
-                        onAbrirRepasses={() => { setRepassesSub('concluidos'); setRepassesChave(k => k + 1); setRepassesAberto(true); }} />
+                        onAbrirRepasses={() => { setRepassesSub('concluidos'); setRepassesChave(k => k + 1); setRepassesAberto(true); }}
+                        numProc={processoSelecionado?.numProc} nfseAtiva={nfseAtiva} podeEmitirNfse={podeEmitirNfse} nfseConfig={nfseConfig} />
                     ))}
                   </div>
                 )}

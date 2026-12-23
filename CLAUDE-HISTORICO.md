@@ -1404,3 +1404,26 @@ número de DPS manualmente, com confirmação de senha sempre que for mudado.
 - Verificado: `node --check`, bateria rápida do backend 187/187, suíte de frontend completa
   264/264, `check-nomes-indefinidos` limpo, build de produção limpo.
 
+## 35. "Gerar nota fiscal" não aparecia na aba Financeiro DENTRO da pasta (23/12/2026)
+
+Usuário testou gerar uma nota fiscal pela aba Financeiro de dentro da Pasta do processo
+(`Processos > pasta > Financeiro`, não pelo menu lateral "Financeiro") e o botão "Gerar nota
+fiscal" não aparecia, mesmo com a Nota Fiscal ativada e a permissão certa. Conferindo o
+código (`AcordoBloco`, compartilhado entre as duas telas), achei a causa real: o botão só
+aparece quando recebe `nfseAtiva`, `podeEmitirNfse` e `nfseConfig` como propriedades — o
+módulo Financeiro principal (`Financeiro.js`) carrega e passa isso certinho, mas a aba
+Financeiro da Pasta (`PastaDetalhe.js`) nunca carregava essa configuração nem passava essas
+propriedades (nem o `numProc`) pro mesmo componente — por isso o botão ficava sempre
+escondido ali, só funcionando pelo menu Financeiro.
+
+- **Correção** (`PastaDetalhe.js`): acrescentei a mesma lógica já usada em `Financeiro.js` —
+  `podeEmitirNfse` (permissão `notas_fiscais > cadastrar`), carregamento de `nfseConfig` via
+  `financeiroAPI.nfseSituacaoAtiva()` e `nfseAtiva`. O `<AcordoBloco>` da aba da pasta passou
+  a receber `numProc`, `nfseAtiva`, `podeEmitirNfse` e `nfseConfig`, igual ao módulo
+  Financeiro — nenhuma mudança no `AcordoBloco` em si (o bug era só de quem o chama).
+- **Teste**: `PastaDetalhe.nfse.test.js` (inspeção de código, mesmo padrão já usado neste
+  arquivo) — confere que a aba carrega a config da Nota Fiscal e que o `AcordoBloco` recebe
+  as 4 propriedades.
+- Verificado: build de produção limpo, suíte de frontend completa 266/266,
+  `check-nomes-indefinidos` limpo.
+
