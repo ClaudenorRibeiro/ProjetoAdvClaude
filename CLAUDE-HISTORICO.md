@@ -1558,4 +1558,11 @@ novos que eu mesmo escrevi no item 34 (próximo número de DPS).
   `sql_nota_fiscal_cancelamento_para_heidi.sql` (se ainda não rodou), (2)
   `sql_nota_fiscal_corrigir_cancelamento_ja_aceito_pelo_governo.sql`. Depois conferir a
   tela de Notas Fiscais (a nota deve aparecer como "Cancelada").
+- **Ajuste no mesmo dia**: o usuário rodou o script e deu "NADA FEITO — encontrei 0
+  nota(s)" — a tela continuou mostrando "Emitida". Causa: o script procurava o texto
+  "Unknown column..." na coluna `mensagem_erro`, mas a 2ª tentativa de cancelar (que deu o
+  erro do governo E0840) **sobrescreveu** essa coluna com a mensagem do governo — o critério
+  de busca ficou obsoleto antes mesmo de rodar. Corrigido: o script agora acha a nota por
+  `numero_nfse='9'` + `valor=1.00` + nome do tomador (`Claudenor de Lima Ribeiro`, via JOIN
+  com `pessoas_fisicas`) — não depende mais do texto da `mensagem_erro`.
 
