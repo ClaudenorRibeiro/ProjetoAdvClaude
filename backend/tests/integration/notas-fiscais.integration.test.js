@@ -361,7 +361,7 @@ test('buscar acordo (GET /financeiro/acordo/:id): parcelas[].notaFiscal reflete 
     });
     const notaId = (await um('SELECT id FROM nota_fiscal WHERE origem_tipo = ? AND origem_id = ?', ['parcela', parcelaId])).id;
     const comNota = await api().get(`/api/financeiro/acordo/${acordoId}`);
-    assert.deepEqual(comNota.body.dados.parcelas.find(p => p.id === parcelaId).notaFiscal, { id: notaId, status: 'emitida' });
+    assert.deepEqual(comNota.body.dados.parcelas.find(p => p.id === parcelaId).notaFiscal, { id: notaId, status: 'emitida', numero_nfse: '1003' });
 
     // cancelada: volta a null (libera "Gerar nota fiscal" de novo na tela)
     nfseService.enviarEventoCancelamento = async () => ({ statusCode: 200, corpo: { status: 'aceito' } });

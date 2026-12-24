@@ -1024,19 +1024,19 @@ async function buscarAcordo(req, res) {
       // já cancelada não conta como ativa (libera gerar outra, ver item 41 do histórico).
       // O menu usa isso pra trocar "Gerar nota fiscal" por "Nota Fiscal" (baixar/cancelar/etc.).
       const [notasParcela] = await pool.execute(
-        `SELECT id, origem_id, status FROM nota_fiscal WHERE origem_tipo = 'parcela' AND origem_id IN (${ph}) AND status != 'cancelada'`,
+        `SELECT id, origem_id, status, numero_nfse FROM nota_fiscal WHERE origem_tipo = 'parcela' AND origem_id IN (${ph}) AND status != 'cancelada'`,
         parcelas.map(p => p.id)
       );
-      const notaPorParcela = new Map(notasParcela.map(n => [n.origem_id, { id: n.id, status: n.status }]));
+      const notaPorParcela = new Map(notasParcela.map(n => [n.origem_id, { id: n.id, status: n.status, numero_nfse: n.numero_nfse }]));
       for (const p of parcelas) p.notaFiscal = notaPorParcela.get(p.id) || null;
 
       if (multas.length) {
         const phMulta = multas.map(() => '?').join(',');
         const [notasMulta] = await pool.execute(
-          `SELECT id, origem_id, status FROM nota_fiscal WHERE origem_tipo = 'multa' AND origem_id IN (${phMulta}) AND status != 'cancelada'`,
+          `SELECT id, origem_id, status, numero_nfse FROM nota_fiscal WHERE origem_tipo = 'multa' AND origem_id IN (${phMulta}) AND status != 'cancelada'`,
           multas.map(m => m.id)
         );
-        const notaPorMulta = new Map(notasMulta.map(n => [n.origem_id, { id: n.id, status: n.status }]));
+        const notaPorMulta = new Map(notasMulta.map(n => [n.origem_id, { id: n.id, status: n.status, numero_nfse: n.numero_nfse }]));
         for (const m of multas) m.notaFiscal = notaPorMulta.get(m.id) || null;
       }
     }

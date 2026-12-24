@@ -1612,4 +1612,11 @@ novos que eu mesmo escrevi no item 34 (próximo número de DPS).
 - Verificado: `node --check`, bateria rápida do backend (187/187), suíte de testes do
   frontend tocados (23/23) e build de produção (limpo). Faltam confirmar os testes de
   integração (MySQL) e o e2e novo na bateria completa do usuário no Windows.
+- **Ajuste no mesmo dia**: o usuário reparou que "Baixar XML" pelo menu da parcela baixava o
+  arquivo como `nfse-5.xml`, e pela aba Notas Fiscais o MESMO XML baixava como `nfse-10.xml`
+  — intrigado se os links apontavam pra notas diferentes. Conferido: **é a mesma nota** — o
+  `notaFiscal` que o item 42 criou só trazia `{ id, status }`, faltando `numero_nfse` (o
+  número oficial do governo); sem ele, o nome do arquivo caía pro `id` interno da tabela (um
+  número que não tem relação nenhuma com o número da nota no governo). Corrigido:
+  `buscarAcordo` agora também traz `numero_nfse`; teste de integração atualizado.
 
