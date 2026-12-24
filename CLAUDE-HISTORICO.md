@@ -1584,3 +1584,32 @@ novos que eu mesmo escrevi no item 34 (próximo número de DPS).
 - Verificado: `node --check` e bateria rápida do backend (187/187). Falta confirmar o teste
   de integração (precisa de MySQL) na bateria completa do usuário.
 
+## 42. Menu da parcela: "Gerar nota fiscal" nunca escondia, mesmo com nota já ativa (24/12/2026)
+
+- Usuário testou gerar a nota de novo (depois da correção do item 41) e reparou que o menu
+  continuava oferecendo "Gerar nota fiscal" mesmo com uma nota JÁ existindo pra aquela
+  parcela — pediu pra eu sugerir e implementar uma solução.
+- **Decisão do usuário**: ao invés de simplesmente esconder o item quando já existir nota
+  ativa, trocar "Gerar nota fiscal" por "Nota Fiscal" (com submenu: Baixar XML, Baixar PDF,
+  Cancelar nota fiscal, Tentar novamente, Excluir — as mesmas ações e regras de visibilidade
+  por status já usadas na aba "Notas Fiscais"), evitando ter que ir até a aba separada.
+- **Backend** (`financeiroController.js`, `buscarAcordo` — usado tanto no módulo Financeiro
+  quanto na aba Financeiro da Pasta, é o mesmo endpoint): cada parcela/multa devolvida ganhou
+  `notaFiscal: { id, status } | null` — só a nota ATIVA (status != 'cancelada'); uma nota já
+  cancelada volta a `null` (consistente com o item 41: libera gerar outra).
+- **Frontend**: extraído `frontend/src/pages/Financeiro/acoesNotaFiscal.js` — as ações
+  (baixar XML/PDF, tentar novamente, excluir, o modal `ModalCancelarNotaFiscal`) que antes só
+  existiam dentro de `NotasFiscais.js` agora são compartilhadas (sem duplicar lógica) entre a
+  aba "Notas Fiscais" e o novo menu "Nota Fiscal" da parcela/multa (`Financeiro.js`, função
+  `itemNotaFiscal`). Depois de qualquer ação, a parcela recarrega (mesmo padrão já usado em
+  toda mudança de parcela/multa neste arquivo).
+- Testes novos: backend (`notas-fiscais.integration.test.js`) confere que
+  `GET /financeiro/acordo/:id` devolve `notaFiscal` certo nos 3 estados (sem nota, emitida,
+  depois de cancelada); frontend (`Financeiro.notaFiscalMenu.test.js`, estilo inspeção de
+  código) confere a lógica do menu; e2e (`nota-fiscal.spec.js`) estende o teste real de
+  emissão pra conferir o menu mudando pra "Nota Fiscal" com "Tentar novamente"/"Excluir", e
+  que excluir libera "Gerar nota fiscal" de novo.
+- Verificado: `node --check`, bateria rápida do backend (187/187), suíte de testes do
+  frontend tocados (23/23) e build de produção (limpo). Faltam confirmar os testes de
+  integração (MySQL) e o e2e novo na bateria completa do usuário no Windows.
+

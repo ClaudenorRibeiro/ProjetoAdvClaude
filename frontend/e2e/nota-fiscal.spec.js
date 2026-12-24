@@ -199,6 +199,30 @@ test('@critical Permissão e emissão: só quem tem "Notas Fiscais" vê a aba/o 
   await expect(page.getByRole('button', { name: 'Tentar novamente', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Baixar XML', exact: true })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Baixar PDF', exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  // Voltando à aba "Por processo": a parcela já tem nota (com erro) — o menu não oferece mais
+  // "Gerar nota fiscal", e sim "Nota Fiscal" com o submenu certo pro status "erro" (igual à aba
+  // Notas Fiscais: só "Tentar novamente" e "Excluir", nunca Baixar XML/PDF nem Cancelar).
+  await page.getByRole('button', { name: 'Por processo', exact: true }).click();
+  await abrirParcelasDoAcordo(page);
+  await abrirMenuAcoes(page, linhaPorVencimento(page, '05/01/2026'));
+  await expect(page.getByRole('button', { name: 'Gerar nota fiscal', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Nota Fiscal', exact: true }).hover();
+  await expect(page.getByRole('button', { name: 'Tentar novamente', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Excluir', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Baixar XML', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Baixar PDF', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Cancelar nota fiscal', exact: true })).toHaveCount(0);
+
+  // "Excluir" (sem consequência fiscal — a nota nunca chegou a ser autorizada) libera
+  // "Gerar nota fiscal" de novo pra mesma parcela.
+  await page.getByRole('button', { name: 'Excluir', exact: true }).click();
+  await janela(page, 'Excluir nota fiscal').getByRole('button', { name: 'Excluir', exact: true }).click();
+  await aviso(page, 'Nota excluída.');
+  await abrirParcelasDoAcordo(page);
+  await abrirMenuAcoes(page, linhaPorVencimento(page, '05/01/2026'));
+  await expect(page.getByRole('button', { name: 'Gerar nota fiscal', exact: true })).toBeVisible();
 });
 
 async function abrirPorProcesso(page) {

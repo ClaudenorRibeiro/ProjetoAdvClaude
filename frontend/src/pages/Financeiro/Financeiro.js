@@ -16,6 +16,7 @@ import { ModalGerar } from '../../components/GerarDocumento';
 import { clientesDoProcesso, clienteUnico, destinoClienteDaParcela, contaEscritorioPadrao, formaUnica, destinoSugerido } from './destinoPadrao';
 import AtividadeFinanceiro, { ModalHistoricoAcordo } from './AtividadeFinanceiro';
 import NotasFiscais from './NotasFiscais';
+import { baixarXmlNota, baixarPdfNota, tentarNovamenteNota, excluirNota, ModalCancelarNotaFiscal } from './acoesNotaFiscal';
 import { rotuloTipoAcordo, rotuloCurtoTipoAcordo } from './tipoAcordo';
 import { recalcularParcelasAoEditarBruto, soNumeroParcelas } from '../../utils/acordoParcelas';
 
@@ -1194,6 +1195,8 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
   const [confirmar, setConfirmar] = useState(null); // confirmação genérica (ex.: remover multa)
   const [quitandoTudo, setQuitandoTudo] = useState(null); // parcelas pendentes aguardando a janela "Quitar tudo"
   const [notaFiscalDe, setNotaFiscalDe] = useState(null); // { parcela, multa: bool } — abre o modal de emissão de nota fiscal
+  const [cancelandoNotaFiscal, setCancelandoNotaFiscal] = useState(null); // nota fiscal em cancelamento (pede motivo)
+  const [excluindoNotaFiscal, setExcluindoNotaFiscal] = useState(null);   // nota fiscal com erro a excluir (confirmação)
   const cancelado = acordo.status === 'cancelado';
   const tipoLabel = rotuloTipoAcordo(acordo.tipo);
   const semHonorario = acordo.tipo === 'avulso';   // recebimento avulso: todo o valor é do escritório (sem honorário, líquido nem multa)
@@ -1220,6 +1223,37 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
       }
     }
     return pendencias;
+  }
+
+  // Depois de qualquer ação sobre a nota fiscal (gerar, cancelar, tentar de novo, excluir):
+  // mesmo padrão já usado em toda ação que muda a parcela/multa neste arquivo — fecha o
+  // acordo e descarta as parcelas em memória, forçando buscar de novo na próxima abertura.
+  function recarregarAposNotaFiscal() {
+    setParcelas(null);
+    setAberto(false);
+  }
+
+  // Item de menu da nota fiscal de uma parcela/multa: "Gerar nota fiscal" quando não existe
+  // nenhuma nota ATIVA (nenhuma, ou só uma já cancelada — libera gerar outra, ver item 41 do
+  // histórico); "Nota Fiscal" com submenu (baixar/cancelar/tentar de novo/excluir) quando já
+  // existe uma ativa — mesmas regras de visibilidade por status já usadas em NotasFiscais.js.
+  function itemNotaFiscal(p, multa) {
+    const origem = multa ? p.multa : p;
+    if (!(nfseAtiva && podeEmitirNfse && origem && origem.status === 'pago')) return null;
+    const nf = origem.notaFiscal;
+    if (!nf) {
+      return { label: 'Gerar nota fiscal', icone: '🧾', onClick: () => setNotaFiscalDe({ parcela: p, multa }) };
+    }
+    return {
+      label: 'Nota Fiscal', icone: '🧾',
+      submenu: [
+        { label: 'Baixar XML', icone: '📄', oculto: nf.status !== 'emitida', onClick: () => baixarXmlNota(nf) },
+        { label: 'Baixar PDF', icone: '🧾', oculto: nf.status !== 'emitida', onClick: () => baixarPdfNota(nf) },
+        { label: 'Tentar novamente', icone: '🔁', oculto: nf.status !== 'erro', onClick: () => tentarNovamenteNota(nf, { onSucesso: recarregarAposNotaFiscal }) },
+        { label: 'Cancelar nota fiscal', icone: '🚫', oculto: nf.status !== 'emitida', onClick: () => setCancelandoNotaFiscal(nf) },
+        { label: 'Excluir', icone: '🗑️', perigo: true, oculto: nf.status !== 'erro', onClick: () => setExcluindoNotaFiscal(nf) },
+      ],
+    };
   }
 
   async function abrir() {
@@ -1488,9 +1522,7 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
                         oculto: !(podeAlterar && p.multa && p.multa.status === 'pago'),
                         onClick: () => pedirDesfazerMulta(p) },
                       { label: 'Histórico', icone: '📋', onClick: () => setHistoricoDe(p) },
-                      { label: 'Gerar nota fiscal', icone: '🧾',
-                        oculto: !(nfseAtiva && podeEmitirNfse && p.status === 'pago'),
-                        onClick: () => setNotaFiscalDe({ parcela: p, multa: false }) },
+                      itemNotaFiscal(p, false),
                       { label: 'Recibo', icone: '📄',
                         submenu: [
                           { label: 'Recibo — Cliente', icone: '📄',
@@ -1562,9 +1594,7 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
                         { label: 'Desfazer recebimento da multa', icone: '↩️',
                           oculto: !(podeAlterar && p.multa.status === 'pago'),
                           onClick: () => pedirDesfazerMulta(p) },
-                        { label: 'Gerar nota fiscal', icone: '🧾',
-                          oculto: !(nfseAtiva && podeEmitirNfse && p.multa.status === 'pago'),
-                          onClick: () => setNotaFiscalDe({ parcela: p, multa: true }) },
+                        itemNotaFiscal(p, true),
                       ]} />
                     </td>
                   </tr>
@@ -1622,7 +1652,20 @@ export function AcordoBloco({ acordo, podeAlterar, podeExcluir, onEditar, onExcl
       {notaFiscalDe && nfseConfig && (
         <ModalEmitirNotaFiscal dados={notaFiscalDe} acordo={acordo} numProc={numProc} nfseConfig={nfseConfig}
           onCancelar={() => setNotaFiscalDe(null)}
-          onConfirmar={() => setNotaFiscalDe(null)} />
+          onConfirmar={() => { setNotaFiscalDe(null); recarregarAposNotaFiscal(); }} />
+      )}
+      {cancelandoNotaFiscal && (
+        <ModalCancelarNotaFiscal nota={cancelandoNotaFiscal} onFechar={() => setCancelandoNotaFiscal(null)}
+          onCancelada={() => { setCancelandoNotaFiscal(null); recarregarAposNotaFiscal(); }} />
+      )}
+      {excluindoNotaFiscal && (
+        <ModalConfirmar
+          titulo="Excluir nota fiscal"
+          mensagem="Esta nota ainda está com erro (nunca chegou a ser autorizada pelo governo) — excluir não tem consequência fiscal."
+          textoBotao="Excluir"
+          acao={() => excluirNota(excluindoNotaFiscal, { onSucesso: () => { setExcluindoNotaFiscal(null); recarregarAposNotaFiscal(); } })}
+          onCancelar={() => setExcluindoNotaFiscal(null)}
+        />
       )}
       {confirmar && <ModalConfirmar {...confirmar} onCancelar={() => setConfirmar(null)} />}
     </div>

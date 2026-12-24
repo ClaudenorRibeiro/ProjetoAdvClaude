@@ -334,6 +334,46 @@ test('emitir: uma nota CANCELADA não bloqueia gerar outra pra mesma parcela (em
   }
 });
 
+// GET /financeiro/acordo/:id é o que a tela usa pra montar o menu "Gerar nota fiscal" /
+// "Nota Fiscal" de cada parcela — `parcelas[].notaFiscal` precisa refletir só a nota ATIVA
+// (nunca uma cancelada), senão o menu da tela mostraria "Gerar nota fiscal" pra sempre ou
+// esconderia pra sempre depois de cancelar (item 42 do histórico).
+test('buscar acordo (GET /financeiro/acordo/:id): parcelas[].notaFiscal reflete só a nota ATIVA (null sem nota ou com a única cancelada)', async () => {
+  const nfseService = require('../../src/services/nfseService');
+  const originalEnviarNfse = nfseService.enviarNfse;
+  const originalEnviarEvento = nfseService.enviarEventoCancelamento;
+  try {
+    const { acordoId, parcelaId } = await novoAcordoPago({ valor: 90 });
+
+    // sem nenhuma nota: notaFiscal é null
+    const semNota = await api().get(`/api/financeiro/acordo/${acordoId}`);
+    assert.equal(semNota.status, 200, JSON.stringify(semNota.body));
+    assert.equal(semNota.body.dados.parcelas.find(p => p.id === parcelaId).notaFiscal, null);
+
+    // com nota emitida: notaFiscal traz id e status
+    nfseService.enviarNfse = async () => ({
+      statusCode: 200,
+      corpo: { chaveAcesso: 'CHAVE-BUSCAR-ACORDO', nfseXmlGZipB64: nfseService.compactarBase64('<NFSe><infNFSe><nNFSe>001003</nNFSe></infNFSe></NFSe>') },
+    });
+    await api().post('/api/financeiro/notas-fiscais').send({
+      origemTipo: 'parcela', origemId: parcelaId, valor: 30, descricao: 'Nota pra aparecer no GET do acordo',
+      tomadorTipo: 'fisica', tomadorPessoaId: F.clienteId,
+    });
+    const notaId = (await um('SELECT id FROM nota_fiscal WHERE origem_tipo = ? AND origem_id = ?', ['parcela', parcelaId])).id;
+    const comNota = await api().get(`/api/financeiro/acordo/${acordoId}`);
+    assert.deepEqual(comNota.body.dados.parcelas.find(p => p.id === parcelaId).notaFiscal, { id: notaId, status: 'emitida' });
+
+    // cancelada: volta a null (libera "Gerar nota fiscal" de novo na tela)
+    nfseService.enviarEventoCancelamento = async () => ({ statusCode: 200, corpo: { status: 'aceito' } });
+    await api().post(`/api/financeiro/notas-fiscais/${notaId}/cancelar`).send({ codMotivo: 1, motivo: 'Erro no valor lançado na nota' });
+    const cancelada = await api().get(`/api/financeiro/acordo/${acordoId}`);
+    assert.equal(cancelada.body.dados.parcelas.find(p => p.id === parcelaId).notaFiscal, null);
+  } finally {
+    nfseService.enviarNfse = originalEnviarNfse;
+    nfseService.enviarEventoCancelamento = originalEnviarEvento;
+  }
+});
+
 test('listar e exportar: não quebram mesmo com notas em erro/emitida misturadas', async () => {
   const lista = await api().get('/api/financeiro/notas-fiscais');
   assert.equal(lista.status, 200, JSON.stringify(lista.body));
