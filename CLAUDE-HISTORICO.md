@@ -1565,4 +1565,22 @@ novos que eu mesmo escrevi no item 34 (próximo número de DPS).
   de busca ficou obsoleto antes mesmo de rodar. Corrigido: o script agora acha a nota por
   `numero_nfse='9'` + `valor=1.00` + nome do tomador (`Claudenor de Lima Ribeiro`, via JOIN
   com `pessoas_fisicas`) — não depende mais do texto da `mensagem_erro`.
+- Script rodado com sucesso: nota virou "Cancelada" na tela.
+
+## 41. Depois de cancelar, não dava pra gerar nota nova pra mesma parcela (24/12/2026)
+
+- Usuário tentou gerar uma nota fiscal nova pra mesma parcela (depois de cancelar a anterior
+  oficialmente) e o sistema recusou: "Já existe uma nota fiscal para esta parcela/multa. Use
+  'Tentar novamente' nela, em vez de criar outra."
+- **Causa**: a checagem de duplicidade em `emitir()` (`notaFiscalController.js` linha ~146)
+  bloqueava a criação se existisse QUALQUER nota pra aquela origem, sem olhar o status —
+  inclusive uma já **cancelada**. E não havia nenhum caminho pra sair dessa situação: excluir
+  só funciona com status "erro" (nunca chegou a ser aceita); cancelar não libera nova nota.
+  Buraco real na regra criada nesta sessão (itens 39-40), não bug de clique.
+- **Correção**: a checagem agora ignora notas com status `'cancelada'` — só bloqueia se
+  existir uma emitida, em erro ou em processo pra mesma parcela/multa. Teste novo em
+  `notas-fiscais.integration.test.js` cobre: bloqueia enquanto emitida, libera depois de
+  cancelar, e confere que ficam as duas notas na tabela (uma cancelada, uma emitida).
+- Verificado: `node --check` e bateria rápida do backend (187/187). Falta confirmar o teste
+  de integração (precisa de MySQL) na bateria completa do usuário.
 

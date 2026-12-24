@@ -291,6 +291,49 @@ test('emitir: recusa criar uma segunda nota para a mesma parcela (evita duplicar
   assert.match(segunda.body.mensagem, /já existe uma nota fiscal/i);
 });
 
+test('emitir: uma nota CANCELADA não bloqueia gerar outra pra mesma parcela (emitida/erro continuam bloqueando)', async () => {
+  const nfseService = require('../../src/services/nfseService');
+  const originalEnviarNfse = nfseService.enviarNfse;
+  const originalEnviarEvento = nfseService.enviarEventoCancelamento;
+  try {
+    nfseService.enviarNfse = async () => ({
+      statusCode: 200,
+      corpo: { chaveAcesso: 'CHAVE-REGERAR-TESTE', nfseXmlGZipB64: nfseService.compactarBase64('<NFSe><infNFSe><nNFSe>001002</nNFSe></infNFSe></NFSe>') },
+    });
+    const { parcelaId } = await novoAcordoPago({ valor: 200 });
+    await api().post('/api/financeiro/notas-fiscais').send({
+      origemTipo: 'parcela', origemId: parcelaId, valor: 60, descricao: 'Primeira nota, vai ser cancelada',
+      tomadorTipo: 'fisica', tomadorPessoaId: F.clienteId,
+    });
+    const notaId = (await um('SELECT id FROM nota_fiscal WHERE origem_tipo = ? AND origem_id = ?', ['parcela', parcelaId])).id;
+
+    // ainda emitida: continua bloqueando uma segunda
+    const bloqueada = await api().post('/api/financeiro/notas-fiscais').send({
+      origemTipo: 'parcela', origemId: parcelaId, valor: 60, descricao: 'Tentando de novo antes de cancelar',
+      tomadorTipo: 'fisica', tomadorPessoaId: F.clienteId,
+    });
+    assert.equal(bloqueada.status, 400);
+    assert.match(bloqueada.body.mensagem, /já existe uma nota fiscal/i);
+
+    nfseService.enviarEventoCancelamento = async () => ({ statusCode: 200, corpo: { status: 'aceito' } });
+    const cancelada = await api().post(`/api/financeiro/notas-fiscais/${notaId}/cancelar`).send({ codMotivo: 1, motivo: 'Erro no valor lançado na nota' });
+    assert.equal(cancelada.status, 200, JSON.stringify(cancelada.body));
+
+    // agora cancelada: libera gerar outra nota pra mesma parcela
+    const nova = await api().post('/api/financeiro/notas-fiscais').send({
+      origemTipo: 'parcela', origemId: parcelaId, valor: 60, descricao: 'Nota nova depois do cancelamento',
+      tomadorTipo: 'fisica', tomadorPessoaId: F.clienteId,
+    });
+    assert.equal(nova.status, 200, JSON.stringify(nova.body));
+    const notas = await pool.execute('SELECT status FROM nota_fiscal WHERE origem_tipo = ? AND origem_id = ? ORDER BY id', ['parcela', parcelaId]);
+    const statusList = notas[0].map(r => r.status);
+    assert.deepEqual(statusList, ['cancelada', 'emitida']);
+  } finally {
+    nfseService.enviarNfse = originalEnviarNfse;
+    nfseService.enviarEventoCancelamento = originalEnviarEvento;
+  }
+});
+
 test('listar e exportar: não quebram mesmo com notas em erro/emitida misturadas', async () => {
   const lista = await api().get('/api/financeiro/notas-fiscais');
   assert.equal(lista.status, 200, JSON.stringify(lista.body));

@@ -143,8 +143,10 @@ async function emitir(req, res) {
       return erro(res, 'Só é possível gerar nota fiscal depois de receber a parcela/multa.');
     }
 
+    // Uma nota CANCELADA não bloqueia mais uma nova (o cancelamento oficial já resolveu a
+    // anterior junto ao governo) — só bloqueia enquanto existir uma emitida ou em processo.
     const [jaExiste] = await pool.execute(
-      'SELECT id, status FROM nota_fiscal WHERE origem_tipo = ? AND origem_id = ?',
+      "SELECT id, status FROM nota_fiscal WHERE origem_tipo = ? AND origem_id = ? AND status NOT IN ('cancelada')",
       [origemTipo, idOrigem]
     );
     if (jaExiste.length) {
