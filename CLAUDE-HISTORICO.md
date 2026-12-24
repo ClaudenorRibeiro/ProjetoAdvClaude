@@ -1474,3 +1474,37 @@ novos que eu mesmo escrevi no item 34 (próximo número de DPS).
   estável com tudo desta sessão (cancelamento/exclusão de NFS-e, próximo número de DPS,
   botão "Mudar Pasta ou Processo", correção do "Gerar nota fiscal" na aba da Pasta).
 
+## 38. NF real em Produção: baixar o PDF (DANFSe) deu 404 — mensagem explicando (24/12/2026)
+
+- Usuário emitiu uma NF **real** (ambiente Produção, confirmado no portal da prefeitura de
+  São Paulo) e, ao tentar baixar o PDF (DANFSe) da nota, recebeu "O governo não devolveu o
+  PDF desta nota (HTTP 404)" sem mais detalhe — o próprio comentário no código já avisava
+  que esse trecho nunca tinha sido testado contra o governo de verdade.
+- **Investigação** (autorizada a adicionar `www.gov.br`, `sefin.nfse.gov.br` e
+  `adn.nfse.gov.br` à rede deste ambiente, só para ler a documentação oficial): o endereço
+  que o sistema usa (`GET https://adn.nfse.gov.br/v2/danfse/{chaveAcesso}`, ambiente de
+  Produção/v1.02) **está certo** — confere com o manual oficial do governo
+  (`manual-municipios-api-adn-snnfse-v3.0-20261214.pdf`, item 1.5 "API DANFSe"). O manual
+  dos contribuintes/emissor-público (API que o sistema usa para EMITIR) não cita DANFSe em
+  lugar nenhum — só o manual de municípios descreve esse serviço, e ele é aberto a qualquer
+  um com certificado compatível com a nota.
+- O mesmo manual diz que o PDF só fica disponível depois que o XML da nota é "compartilhado
+  com o ADN" — ou seja, existe uma sincronização entre a Sefin Nacional (onde a nota é
+  emitida) e o ADN (banco de onde o PDF é gerado) que não é necessariamente instantânea. O
+  teste do usuário foi feito no mesmo dia da emissão — bem provável que seja só questão de
+  tempo, não bug.
+- **Decisão do usuário**: por ora, só ajustar a mensagem de erro (sem mexer em mais nada) —
+  vai tentar baixar de novo mais tarde para confirmar se é mesmo só demora.
+- **Feito**: `notaFiscalController.js` (`baixarPdf`) agora acrescenta, só quando o governo
+  responde HTTP 404, a frase "O governo pode levar um tempo para liberar o PDF — tente
+  novamente mais tarde." no final da mensagem de erro (outros códigos de erro continuam sem
+  essa frase). Teste novo em `notas-fiscais.integration.test.js` (mock de `baixarDanfse`)
+  cobre os 3 casos: 404 com a dica, 500 sem a dica, e sucesso (200) baixando o PDF normal.
+- Verificado: `node --check` e a bateria rápida do backend (187/187, não depende de MySQL).
+  O teste novo é de integração (precisa de banco) — falta confirmar na bateria completa do
+  usuário no Windows.
+- **Pendência**: usuário vai tentar baixar o PDF dessa mesma nota de novo mais tarde. Se
+  continuar dando 404 depois de um tempo razoável, é bug de verdade e precisa investigar
+  mais (ex.: será que falta algum cabeçalho, ou o CNPJ do certificado não bate com o
+  Prestador da nota) — combinar com o usuário antes de mexer em código de novo.
+

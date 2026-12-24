@@ -434,3 +434,41 @@ test('baixar XML/PDF de uma nota CANCELADA continuam funcionando (o documento fi
     nfseService.enviarEventoCancelamento = originalEnviarEvento;
   }
 });
+
+test('baixar PDF (DANFSe): 404 do governo (ADN ainda não compartilhou o XML) ganha a dica de tentar mais tarde; outro erro não ganha', async () => {
+  const nfseService = require('../../src/services/nfseService');
+  const originalEnviarNfse = nfseService.enviarNfse;
+  const originalBaixarDanfse = nfseService.baixarDanfse;
+  try {
+    nfseService.enviarNfse = async () => ({
+      statusCode: 200,
+      corpo: { chaveAcesso: 'CHAVE-DANFSE-TESTE', nfseXmlGZipB64: nfseService.compactarBase64('<NFSe><infNFSe><nNFSe>001001</nNFSe></infNFSe></NFSe>') },
+    });
+    const { parcelaId } = await novoAcordoPago({ valor: 150 });
+    await api().post('/api/financeiro/notas-fiscais').send({
+      origemTipo: 'parcela', origemId: parcelaId, valor: 45, descricao: 'Nota pra testar o PDF',
+      tomadorTipo: 'fisica', tomadorPessoaId: F.clienteId,
+    });
+    const notaId = (await um('SELECT id FROM nota_fiscal WHERE origem_tipo = ? AND origem_id = ?', ['parcela', parcelaId])).id;
+
+    nfseService.baixarDanfse = async () => ({ statusCode: 404, corpo: Buffer.from('') });
+    const r404 = await api().get(`/api/financeiro/notas-fiscais/${notaId}/pdf`);
+    assert.equal(r404.status, 400);
+    assert.match(r404.body.mensagem, /HTTP 404/);
+    assert.match(r404.body.mensagem, /governo pode levar um tempo para liberar o PDF.*tente novamente mais tarde/i);
+
+    nfseService.baixarDanfse = async () => ({ statusCode: 500, corpo: Buffer.from('erro interno do ADN') });
+    const r500 = await api().get(`/api/financeiro/notas-fiscais/${notaId}/pdf`);
+    assert.equal(r500.status, 400);
+    assert.match(r500.body.mensagem, /HTTP 500/);
+    assert.doesNotMatch(r500.body.mensagem, /tente novamente mais tarde/i);
+
+    nfseService.baixarDanfse = async () => ({ statusCode: 200, corpo: Buffer.from('%PDF-1.4 conteúdo falso de teste') });
+    const rOk = await api().get(`/api/financeiro/notas-fiscais/${notaId}/pdf`);
+    assert.equal(rOk.status, 200);
+    assert.match(rOk.headers['content-type'], /application\/pdf/);
+  } finally {
+    nfseService.enviarNfse = originalEnviarNfse;
+    nfseService.baixarDanfse = originalBaixarDanfse;
+  }
+});

@@ -474,7 +474,12 @@ async function baixarPdf(req, res) {
     if (resposta.statusCode < 200 || resposta.statusCode >= 300) {
       const corpoTexto = Buffer.isBuffer(resposta.corpo) ? resposta.corpo.toString('utf8') : String(resposta.corpo || '');
       console.error(`Baixar PDF (DANFSe) recusado pelo ADN — HTTP ${resposta.statusCode}:`, corpoTexto);
-      return erro(res, `O governo não devolveu o PDF desta nota (HTTP ${resposta.statusCode}): ${corpoTexto}`);
+      // 404 logo após a emissão é esperado: o manual oficial do ADN (município, v3.0) diz que o PDF
+      // só fica disponível depois que o XML da nota é "compartilhado com o ADN" — não é instantâneo.
+      const dica = resposta.statusCode === 404
+        ? ' O governo pode levar um tempo para liberar o PDF — tente novamente mais tarde.'
+        : '';
+      return erro(res, `O governo não devolveu o PDF desta nota (HTTP ${resposta.statusCode}): ${corpoTexto}${dica}`);
     }
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="nfse-${rows[0].numero_nfse || id}.pdf"`);
