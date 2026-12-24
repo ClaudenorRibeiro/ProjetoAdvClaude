@@ -385,8 +385,10 @@ test('listar e exportar: não quebram mesmo com notas em erro/emitida misturadas
 });
 
 test('baixar XML: recusa quando a nota ainda não foi emitida de verdade', async () => {
-  const idQualquer = (await um("SELECT id FROM nota_fiscal WHERE status != 'emitida' LIMIT 1"))?.id;
-  if (!idQualquer) return; // ambiente conseguiu emitir todas de verdade — nada a conferir aqui
+  // 'cancelada' também tem XML pra baixar (a nota existiu de verdade) — só as que NUNCA chegaram
+  // a ser aceitas (pendente/enviando/erro/cancelamento_pendente) devem recusar aqui.
+  const idQualquer = (await um("SELECT id FROM nota_fiscal WHERE status NOT IN ('emitida', 'cancelada') LIMIT 1"))?.id;
+  if (!idQualquer) return; // ambiente conseguiu emitir/cancelar todas de verdade — nada a conferir aqui
   const r = await api().get(`/api/financeiro/notas-fiscais/${idQualquer}/xml`);
   assert.equal(r.status, 400);
 });

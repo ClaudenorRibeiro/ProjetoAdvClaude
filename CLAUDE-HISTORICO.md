@@ -1619,4 +1619,23 @@ novos que eu mesmo escrevi no item 34 (próximo número de DPS).
   número oficial do governo); sem ele, o nome do arquivo caía pro `id` interno da tabela (um
   número que não tem relação nenhuma com o número da nota no governo). Corrigido:
   `buscarAcordo` agora também traz `numero_nfse`; teste de integração atualizado.
+- **Bateria completa (confirmada pelo usuário) achou 2 falhas — as duas nos MEUS testes, não
+  no código de produção:**
+  1. `notas-fiscais.integration.test.js`, teste "baixar XML: recusa quando a nota ainda não
+     foi emitida de verdade" — a consulta `WHERE status != 'emitida' LIMIT 1` (sem
+     `ORDER BY`) é ambígua: como os testes do item 42 passaram a deixar mais notas
+     `'cancelada'` no banco compartilhado, esse teste às vezes pegava uma nota cancelada —
+     e `baixarXml` ACEITA `'cancelada'` de propósito (a nota existiu de verdade, tem XML pra
+     baixar), então o teste esperava 400 e recebia 200. Corrigido: a consulta agora exclui
+     `'cancelada'` também (`NOT IN ('emitida', 'cancelada')`), sobrando só os status que
+     realmente devem recusar.
+  2. `nota-fiscal.spec.js` (e2e, teste real de emissão) — o teste novo do item 42 clicava em
+     "Excluir" no menu da parcela e esperava o toast "Nota excluída.", mas nunca aparecia.
+     Causa: o usuário de teste `nfse_autorizado` tinha só `notas_fiscais.visualizar` e
+     `.cadastrar` — faltava `.excluir`, que é exigido pela rota de exclusão de verdade
+     (`DELETE /financeiro/notas-fiscais/:id`). O clique dava 403 de verdade e o toast de
+     ERRO aparecia no lugar do de sucesso — o teste não tinha permissão pra fazer o que
+     pedia. Corrigido: adicionada a permissão `notas_fiscais.excluir` ao usuário de teste.
+  - Verificado: `node --check` nos dois arquivos, bateria rápida do backend (187/187).
+    Falta confirmar as duas correções na próxima bateria completa do usuário.
 
