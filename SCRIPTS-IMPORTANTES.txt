@@ -48,6 +48,10 @@ PARA RODAR NO HEIDISQL (banco)
   sql_nota_fiscal_cancelamento_para_heidi.sql    IMPORTANTE  Cancelamento de Nota Fiscal (22/12/2026): acrescenta em nota_fiscal as colunas do cancelamento oficial
                                                             (motivo, texto, quando/quem cancelou, XML de resposta do governo). Roda DEPOIS de sql_nota_fiscal_para_heidi.sql.
                                                             Nao mexe em nota existente. Repetivel. Termina com PRONTO.
+  sql_nota_fiscal_corrigir_cancelamento_ja_aceito_pelo_governo.sql  TEMPORARIO - pode apagar depois de rodar (24/12/2026). Corrige UMA nota de teste (No NFS-e 9) que o
+                                                            governo ja cancelou de verdade mas ficou "emitida" aqui porque a gravacao local falhou por falta da coluna
+                                                            acima (banco local ainda nao tinha rodado sql_nota_fiscal_cancelamento_para_heidi.sql). So acha e corrige
+                                                            exatamente 1 nota (por seguranca); senao avisa sem mexer em nada.
   sql_vigilancias_para_heidi.sql                IMPORTANTE  Vigilancia do processo (05/11/2026): cria as tabelas vigilancia_tipo, vigilancia e vigilancia_usuario (lembrete sem data
                                                             que fica de olho num processo, ex.: Recurso adesivo) e ja grava o tipo "Recurso adesivo". Nao depende de versao numerada;
                                                             pode rodar em qualquer banco do sistema. Repetivel; recusa banco sem tblproc/usuarios/logs_auditoria. Termina com PRONTO.

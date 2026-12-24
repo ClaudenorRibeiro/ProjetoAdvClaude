@@ -1525,3 +1525,37 @@ novos que eu mesmo escrevi no item 34 (próximo número de DPS).
   Falta o usuário confirmar tentando cancelar essa nota de novo (ou rodando a bateria
   completa) para validar contra o governo de verdade.
 
+## 40. Depois de corrigir o item 39, o cancelamento real deu MAIS 2 erros — banco local desatualizado + nota já cancelada de verdade no governo (24/12/2026)
+
+- Usuário testou cancelar a nota de novo (com o `versao="1.02"` já corrigido) e teve 2
+  erros em sequência, ao clicar "Cancelar nota fiscal" duas vezes (com motivos diferentes):
+  1. 1ª vez: `"Unknown column 'cod_motivo_cancelamento' in 'field list'"` — erro de banco,
+     não de código.
+  2. 2ª vez: o governo recusou (E0840): "o evento de Cancelamento de NFS-e já está
+     vinculado à NFS-e indicada no evento enviado, impedindo sua recepção".
+- **Causa raiz (lida linha a linha no código, sem supor nada)**: o script
+  `sql_nota_fiscal_cancelamento_para_heidi.sql` (criado em 22/12, item 37) nunca tinha sido
+  rodado no banco LOCAL do usuário — por isso a coluna não existia de verdade, só no código
+  e no `estrutura_banco.sql`. E como `cancelar()` (notaFiscalController.js) só tenta gravar
+  no banco **depois** do governo já ter aceitado o cancelamento (`resposta.statusCode` 2xx),
+  a 1ª tentativa **cancelou a nota de verdade no governo**, mas a gravação local falhou e o
+  `catch` devolveu o status para `'emitida'` de novo — como se nada tivesse acontecido. A
+  2ª tentativa tentou cancelar de novo e o governo recusou (E0840) confirmando que já
+  estava cancelada — a mensagem do próprio governo é a prova.
+- **Não é bug de código** (a lógica do `catch` está certa: se a gravação local falhar depois
+  do governo aceitar, o jeito certo de descobrir é justamente essa mensagem E0840 numa
+  tentativa seguinte) — é descompasso entre banco de verdade e banco local por script não
+  rodado, friso: regra do projeto (CLAUDE.md §3) é a IA nunca alterar o banco direto, sempre
+  entregar script pronto pro usuário rodar no HeidiSQL.
+- **Entregue**: `sql_nota_fiscal_corrigir_cancelamento_ja_aceito_pelo_governo.sql`
+  (TEMPORÁRIO, index em `SCRIPTS-IMPORTANTES.txt`) — corrige só essa 1 nota de teste
+  (Nº NFS-e 9, Claudenor de Lima Ribeiro, R$ 1,00) para `status='cancelada'`, com o motivo
+  real da 1ª tentativa ("era uma nota fiscal apenas para teste do aplicativo", código 9 =
+  Outros). Só age se achar EXATAMENTE 1 nota com esses dados — senão avisa sem mexer em
+  nada. `xml_evento_cancelamento` fica vazio de propósito (não temos o XML de resposta real
+  do governo da 1ª tentativa — não dá pra inventar).
+- **Pendência**: usuário precisa rodar, NESTA ORDEM, no HeidiSQL local: (1)
+  `sql_nota_fiscal_cancelamento_para_heidi.sql` (se ainda não rodou), (2)
+  `sql_nota_fiscal_corrigir_cancelamento_ja_aceito_pelo_governo.sql`. Depois conferir a
+  tela de Notas Fiscais (a nota deve aparecer como "Cancelada").
+
