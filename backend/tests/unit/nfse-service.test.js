@@ -256,7 +256,9 @@ test('montarXmlEventoCancelamento: Id = "PRE" + chave de acesso + código do eve
     codMotivo: 1, motivo: 'Erro no valor lançado na nota',
   });
   assert.equal(idPedReg, 'PRECHAVE-TESTE-ABC123101101'); // "PRE" + chave de acesso + "101101" (código do evento)
-  assert.match(xml, /<pedRegEvento xmlns="http:\/\/www\.sped\.fazenda\.gov\.br\/nfse" versao="1\.00">/);
+  // "versao" tem que ser "1.02" — testado contra o governo de verdade em 24/12/2026,
+  // o "1.00" era copiado por analogia e o governo recusou com o erro E1235 (TVerNFSe)
+  assert.match(xml, /<pedRegEvento xmlns="http:\/\/www\.sped\.fazenda\.gov\.br\/nfse" versao="1\.02">/);
   assert.match(xml, new RegExp(`<infPedReg Id="PRECHAVE-TESTE-ABC123101101">`));
   assert.match(xml, /<tpAmb>2<\/tpAmb>/); // homologação
   assert.match(xml, /<CNPJAutor>26307127000141<\/CNPJAutor>/); // só dígitos, sem pontuação

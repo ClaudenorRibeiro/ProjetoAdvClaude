@@ -275,16 +275,10 @@ function montarXmlDps(dados) {
 //   caracteres (confirmado: a planilha descreve exatamente essa fórmula).
 // - `cMotivo`: domínio oficial 1=Erro na Emissão, 2=Serviço não Prestado,
 //   9=Outros. `xMotivo`: texto livre, 15 a 255 caracteres, obrigatório.
-// ⚠️ DIFERENTE da DPS (que já foi confirmada com uma emissão REAL em
-// Homologação): este fluxo de cancelamento AINDA NÃO FOI TESTADO contra o
-// governo de verdade (não há como testar sem o certificado real do usuário).
-// A versão do leiaute (`versao="1.00"`) e o nome exato do campo JSON do
-// corpo da chamada (`enviarEventoCancelamento` abaixo) seguem o MESMO padrão
-// já confirmado da DPS (`dpsXmlGZipB64` → aqui, por analogia,
-// `pedidoRegistroEventoXmlGZipB64`) — mas isso não está confirmado contra uma
-// chamada real. Esperado: assim como a DPS, pode precisar de 1+ ajustes reais
-// depois do primeiro teste em Homologação (o governo sempre diz exatamente o
-// que rejeitou — ver `mensagem_erro`/`xml_evento_cancelamento` da nota).
+// CONFIRMADO numa emissão/cancelamento REAL em Produção (24/12/2026): o
+// governo recusou com o mesmo erro E1235 já visto na DPS (`versao`/TVerNFSe) —
+// o XML declarava `versao="1.00"` (copiado por analogia, nunca testado de
+// verdade) e o certo é `"1.02"`, igual à DPS. Corrigido.
 // ------------------------------------------------------------
 const CODIGO_EVENTO_CANCELAMENTO = '101101'; // "Cancelamento de NFS-e" — tabela oficial de eventos
 
@@ -298,7 +292,7 @@ function montarXmlEventoCancelamento({ ambiente, chaveAcesso, cnpj, codMotivo, m
 
   const xml =
 `<?xml version="1.0" encoding="UTF-8"?>` +
-`<pedRegEvento xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.00">` +
+`<pedRegEvento xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02">` +
 `<infPedReg Id="${idPedReg}">` +
   `<tpAmb>${ambiente === 'producao' ? '1' : '2'}</tpAmb>` +
   `<verAplic>1.0.0</verAplic>` +

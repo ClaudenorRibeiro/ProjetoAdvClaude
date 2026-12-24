@@ -1508,3 +1508,20 @@ novos que eu mesmo escrevi no item 34 (próximo número de DPS).
   mais (ex.: será que falta algum cabeçalho, ou o CNPJ do certificado não bate com o
   Prestador da nota) — combinar com o usuário antes de mexer em código de novo.
 
+## 39. Cancelamento de NFS-e real recusado pelo governo (E1235, versão do XML) — corrigido (24/12/2026)
+
+- Usuário tentou cancelar uma NF **real de teste** (ambiente Produção) e o governo recusou
+  (HTTP 400, erro E1235: "Falha no esquema XML do DF-e" — atributo `versao` inválido,
+  valor `"1.00"` não bate com o tipo `TVerNFSe`).
+- **Causa**: o XML do pedido de cancelamento (`montarXmlEventoCancelamento`, tag raiz
+  `<pedRegEvento>`) usava `versao="1.00"` — valor copiado por analogia da emissão (DPS)
+  **antes** dela ter sido corrigida para `"1.02"` em 19/12/2026 (mesmo erro E1235, já visto
+  e resolvido ali). O comentário no código já avisava que esse trecho nunca tinha sido
+  testado contra o governo de verdade — agora foi, e confirmou o mesmo problema.
+- **Correção**: trocado `versao="1.00"` → `versao="1.02"` em `montarXmlEventoCancelamento`
+  (`backend/src/services/nfseService.js`). Teste unitário correspondente
+  (`nfse-service.test.js`) atualizado para exigir `"1.02"`.
+- Verificado: `node --check` e bateria rápida do backend (187/187, não depende de MySQL).
+  Falta o usuário confirmar tentando cancelar essa nota de novo (ou rodando a bateria
+  completa) para validar contra o governo de verdade.
+
