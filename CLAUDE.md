@@ -63,6 +63,17 @@ qualquer tela, botão, campo ou comportamento, ler o código que o define
 (e o `estrutura_banco.sql`, quando for banco) e só então afirmar. Nada de
 descrever de memória ou "por dedução".
 
+**Antes de decidir que um arquivo, script ou processo está "obsoleto",
+"sem uso" ou "seguro de apagar"** — e principalmente qualquer coisa ligada
+a banco de dados — verificar de verdade: ler o conteúdo inteiro, checar
+comentários/README dentro da própria pasta, conferir o histórico do Git
+(datas, autores, mensagens de commit). Nunca concluir isso por um sinal
+parcial (nome de arquivo, data isolada, um grep só, ou memória de uma
+sessão anterior). Se depois de verificar ainda sobrar dúvida real, parar e
+perguntar ao usuário em vez de decidir sozinho — mesmo que o usuário já
+tenha autorizado algo parecido antes, se a conclusão que embasou aquela
+autorização pode estar errada (confirmado 25/12/2026).
+
 ## 1. Nunca codar sem autorização prévia
 
 - A IA nunca escreve/altera código sem autorização explícita do usuário
@@ -240,7 +251,11 @@ diário de andamentos do DataJud, integração DataJud/CNJ.
   um pedido para o outro por conta própria. Ler o outro repositório só
   como consulta, com autorização explícita do usuário, sem alterar nada.
 
-Sempre que uma feature nova, uma correção ou uma decisão importante for
-concluída, registre um resumo curto em `CLAUDE-HISTORICO.md` (não neste
-arquivo) seguindo o padrão já usado lá — e, se for uma regra permanente
-nova, inclua-a aqui também.
+**Memória do projeto (regra permanente, confirmada 25/12/2026): a IA não
+tem memória própria entre sessões diferentes.** `CLAUDE-HISTORICO.md` é a
+memória real e permanente do projeto — é lido no início de cada sessão
+nova, junto com este arquivo. Por isso, toda feature concluída, correção,
+decisão importante ou erro próprio que vire lição entra nele **assim que
+acontece, sem o usuário precisar pedir a cada vez** — resumo curto,
+seguindo o padrão já usado lá (não neste arquivo). Se for uma regra
+permanente nova, ela entra nos dois: no histórico **e** aqui.

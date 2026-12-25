@@ -1639,3 +1639,23 @@ novos que eu mesmo escrevi no item 34 (próximo número de DPS).
   - Verificado: `node --check` nos dois arquivos, bateria rápida do backend (187/187).
     Falta confirmar as duas correções na próxima bateria completa do usuário.
 
+## 43. REGRA PERMANENTE NOVA (25/12/2026): verificar de verdade antes de decidir + memória
+do projeto sempre atualizada
+
+- Usuário fixou duas regras permanentes nesta data (também escritas em `CLAUDE.md`, regra
+  nº 0 e no parágrafo final):
+  1. **Verificar de verdade antes de decidir**: antes de concluir que um arquivo, script ou
+     processo está "obsoleto", "sem uso" ou "seguro de apagar" — e principalmente qualquer
+     coisa ligada a banco de dados — ler o conteúdo inteiro, checar comentários/README da
+     própria pasta, conferir o histórico do Git (datas, autores, mensagens). Nunca concluir
+     por um sinal parcial (nome de arquivo, data isolada, um grep só, memória de sessão
+     anterior). Dúvida real depois de verificar = parar e perguntar ao usuário, mesmo que
+     ele já tenha autorizado algo parecido antes (a autorização anterior pode ter se baseado
+     numa conclusão errada).
+  2. **Memória do projeto sempre atualizada**: como a IA não tem memória própria entre
+     sessões, este arquivo (`CLAUDE-HISTORICO.md`) é a memória real — lido no início de cada
+     sessão nova, junto com `CLAUDE.md`. Toda feature concluída, correção, decisão importante
+     ou erro próprio que vire lição entra aqui assim que acontece, **sem o usuário precisar
+     pedir a cada vez**. Já era a prática desta sessão (todo item deste histórico já segue
+     esse padrão) — agora é regra permanente explícita, não só um hábito.
+
